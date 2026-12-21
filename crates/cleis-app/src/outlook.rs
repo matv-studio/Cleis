@@ -252,6 +252,29 @@ pub fn task_tx(id: cleis_core::TaskId) -> String {
     format!("cleis-task-{}", id.0)
 }
 
+/// 21/12/2026: the `transactionId` of an event Cleis makes in an account (Graph keeps it,
+/// Google's id is made from it): found again there, it is changed, never made twice.
+pub fn event_tx(id: EventId) -> String {
+    format!("cleis-event-{}", id.0)
+}
+
+/// The Cleis event an event read in an account was made from.
+fn tx_event(tx: &str) -> Option<EventId> {
+    uuid::Uuid::parse_str(tx.strip_prefix("cleis-event-")?)
+        .ok()
+        .map(EventId)
+}
+
+/// An event that does not repeat: found again by its `transactionId` as one event.
+fn single(e: &Event) -> bool {
+    e.repeat == cleis_core::work::Repeat::Never
+}
+
+/// Whether an event read in an account was made by Cleis (an event's or a task's copy).
+fn cleis_made(tx: &str) -> bool {
+    tx_task(tx).is_some() || tx_event(tx).is_some()
+}
+
 /// The task a copy read in an account stands for.
 fn tx_task(tx: &str) -> Option<cleis_core::TaskId> {
     uuid::Uuid::parse_str(tx.strip_prefix("cleis-task-")?)
@@ -528,9 +551,15 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
         .filter(|r| r.calendar == key && !r.id.is_empty())
         .map(|r| r.id.clone())
         .collect();
-    for i in read.iter().filter(|i| {
-        !copies.contains(&i.id) && !i.tx.as_deref().is_some_and(|t| tx_task(t).is_some())
-    }) {
+    // 21/12/2026: an event made by Cleis from one of mine (its `transactionId`, its Google id)
+    // is never read back as a second one, its link lost or not.
+    let here: std::collections::HashSet<EventId> = s.agenda.events.iter().map(|x| x.id).collect();
+    let mine_made =
+        |t: &str| tx_task(t).is_some() || tx_event(t).is_some_and(|e| here.contains(&e));
+    for i in read
+        .iter()
+        .filter(|i| !copies.contains(&i.id) && !i.tx.as_deref().is_some_and(mine_made))
+    {
         let id = event_id(&cal.key, &i.id);
         seen.insert(id);
         let old = s.agenda.events.iter().find(|e| e.id == id);
@@ -1246,7 +1275,9 @@ enum Send {
 /// Creates of task copies whose `transactionId` the calendar already holds become changes of
 /// that copy; a task found more than once there keeps one copy (one this computer knows, else
 /// the first), the others are deleted. The calendar is read once per calendar written to.
+#[allow(clippy::too_many_arguments)]
 fn no_task_twice(
+    p: Provider,
     api: &str,
     token: &str,
     sends: Vec<Send>,
@@ -1259,19 +1290,26 @@ fn no_task_twice(
         .iter()
         .filter_map(|x| match x {
             Send::Create {
-                cal, tx: Some(_), ..
-            } => Some(cal.clone()),
+                cal,
+                tx: Some(_),
+                event,
+                ..
+            } if single(event) => Some(cal.clone()),
             _ => None,
         })
         .chain(check.map(str::to_owned))
         .collect();
     let mut held: std::collections::HashMap<(String, String), Vec<String>> = Default::default();
     for cal in &cals {
-        let Ok(read) = read_calendar(Provider::Microsoft, api, token, cal, from, to) else {
+        let Ok(read) = read_calendar(p, api, token, cal, from, to) else {
             continue;
         };
         for i in read {
-            if let Some(tx) = i.tx.filter(|t| tx_task(t).is_some()) {
+            // An occurrence of a series (Google: `<id>_<date>`) is not a second copy.
+            if i.id.contains('_') && p == Provider::Google {
+                continue;
+            }
+            if let Some(tx) = i.tx.filter(|t| cleis_made(t)) {
                 let ids = held.entry((cal.clone(), tx)).or_default();
                 if !ids.contains(&i.id) {
                     ids.push(i.id);
@@ -1287,31 +1325,35 @@ fn no_task_twice(
                 event,
                 tx: Some(tx),
                 meeting,
-            } => match held.get(&(cal.clone(), tx.clone())).and_then(|v| v.first()) {
-                Some(id) => {
-                    let keep = held[&(cal.clone(), tx.clone())]
-                        .iter()
-                        .find(|i| known.contains(*i))
-                        .unwrap_or(id)
-                        .clone();
-                    out.push(Send::Change {
+            } if single(&event) => {
+                match held.get(&(cal.clone(), tx.clone())).and_then(|v| v.first()) {
+                    Some(id) => {
+                        let keep = held[&(cal.clone(), tx.clone())]
+                            .iter()
+                            .find(|i| known.contains(*i))
+                            .unwrap_or(id)
+                            .clone();
+                        out.push(Send::Change {
+                            cal,
+                            id: keep,
+                            event,
+                        })
+                    }
+                    None => out.push(Send::Create {
                         cal,
-                        id: keep,
                         event,
-                    })
+                        tx: Some(tx),
+                        meeting,
+                    }),
                 }
-                None => out.push(Send::Create {
-                    cal,
-                    event,
-                    tx: Some(tx),
-                    meeting,
-                }),
-            },
+            }
             other => out.push(other),
         }
     }
-    for ((cal, _), ids) in &held {
-        if ids.len() < 2 {
+    // Copies found twice are taken back to one: tasks' copies only (an event's occurrences
+    // can share its id).
+    for ((cal, tx), ids) in &held {
+        if ids.len() < 2 || tx_task(tx).is_none() {
             continue;
         }
         let keep = ids.iter().find(|i| known.contains(*i)).unwrap_or(&ids[0]);
@@ -1449,20 +1491,48 @@ fn send_google(
             cal,
             event,
             meeting,
-            ..
-        } => cloud::google(
-            "POST",
-            &format!(
-                "{base}/calendars/{}/events?conferenceDataVersion=1&sendUpdates=all",
-                seg(cal)
-            ),
-            token,
-            Some(&ics::to_google(event, &to_utc, *meeting)),
-        )
-        .map(|(_, v)| {
-            let id = v["id"].as_str().unwrap_or_default().to_owned();
-            sent(event.id, id, &v)
-        }),
+            tx,
+        } => {
+            let mut body = ics::to_google(event, &to_utc, *meeting);
+            let gid = tx.as_deref().and_then(ics::google_id);
+            if let Some(g) = &gid {
+                body["id"] = serde_json::Value::String(g.clone());
+            }
+            let made = cloud::google(
+                "POST",
+                &format!(
+                    "{base}/calendars/{}/events?conferenceDataVersion=1&sendUpdates=all",
+                    seg(cal)
+                ),
+                token,
+                Some(&body),
+            );
+            match (made, gid) {
+                // 21/12/2026: already made (another computer, an answer lost): changed, and
+                // brought back if it was deleted.
+                (Err(e), Some(g)) if e.contains("(409)") => {
+                    body["status"] = serde_json::Value::String("confirmed".into());
+                    if let Some(o) = body.as_object_mut() {
+                        o.remove("id");
+                    }
+                    cloud::google(
+                        "PATCH",
+                        &format!(
+                            "{base}/calendars/{}/events/{}?sendUpdates=all",
+                            seg(cal),
+                            seg(&g)
+                        ),
+                        token,
+                        Some(&body),
+                    )
+                    .map(|(_, v)| sent(event.id, g, &v))
+                }
+                (r, _) => r.map(|(_, v)| {
+                    let id = v["id"].as_str().unwrap_or_default().to_owned();
+                    sent(event.id, id, &v)
+                }),
+            }
+        }
         Send::Change { cal, id, event } => cloud::google(
             "PATCH",
             &format!(
@@ -1674,7 +1744,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                         cal: calendar.to_owned(),
                         event: e.clone(),
                         meeting: c.meetings() && r.teams,
-                        tx: None,
+                        tx: Some(event_tx(e.id)),
                     });
                 } else if can_edit && r.seen != fingerprint(e) {
                     sends.push(Send::Change {
@@ -1805,7 +1875,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                             cal: calendar.to_owned(),
                             event: copy_event(e),
                             meeting: false,
-                            tx: None,
+                            tx: Some(event_tx(e.id)),
                         });
                         copy_sends.push((e.id, c.key.clone()));
                     }
@@ -1868,11 +1938,18 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             // 17/12/2026 (user's report: tasks written twice to Teams): a task's copy already
             // in the account (written by another of my computers, or a write whose answer was
             // lost) is changed, never written again; copies found twice are taken back to one.
-            let sends = if p == Provider::Microsoft {
-                no_task_twice(&api, &token, sends, &known, check_cal.as_deref(), from, to)
-            } else {
-                sends
-            };
+            // 21/12/2026: Google too, and every event Cleis makes (its `transactionId`, its
+            // Google id): one copy per calendar, whatever got lost on the way.
+            let sends = no_task_twice(
+                p,
+                &api,
+                &token,
+                sends,
+                &known,
+                check_cal.as_deref(),
+                from,
+                to,
+            );
             // Sent: (local event, its new outside id and change key) or a deletion done.
             let mut sent: Vec<(EventId, Option<Sent>)> = vec![];
             let mut errors = vec![];

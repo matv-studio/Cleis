@@ -4467,3 +4467,13 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     `account_calendars_merge_setting_by_setting`.
   - En suspens : un ordinateur resté sur une version d'avant peut encore rendre sa liste
     entière ; la case est à recocher une fois après la mise à jour.
+  - Suite (17:00, « sur Google ET Microsoft ») : tout événement que Cleis fait dans un compte
+    porte un `transactionId` (`outlook::event_tx`, les copies de tâches avaient déjà le leur) ;
+    chez Google, il donne l'id de l'événement (`ics::google_id`, base32hex) : Google le fait
+    une fois (409 « duplicate » ensuite, l'appli le change alors, et le rétablit s'il était
+    supprimé). Avant d'écrire, Microsoft et Google sont relus (`no_task_twice`, Google compris) :
+    une copie déjà là est changée, jamais refaite (événements qui ne se répètent pas ; les
+    doubles retirés : copies de tâches seulement, une série ayant plusieurs occurrences). Un
+    événement fait par Cleis depuis un des miens n'est jamais relu comme un second. Contacts :
+    Microsoft et Google passent par `mailbox::plan` (identité, plafonds).
+

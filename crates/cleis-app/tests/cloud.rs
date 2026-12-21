@@ -594,7 +594,27 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         ("POST", None) => {
                             let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
                             let n = st.made.fetch_add(1, Ordering::SeqCst) + 1;
-                            v["id"] = format!("gev{n}").into();
+                            // An id chosen by the app (D-306): made once, 409 the second time.
+                            match v["id"].as_str() {
+                                Some(id) => {
+                                    if all
+                                        .get(&cal)
+                                        .is_some_and(|l| l.iter().any(|e| e["id"] == id))
+                                    {
+                                        reply(
+                                            &mut stream,
+                                            409,
+                                            &[],
+                                            &json(serde_json::json!({ "error": {
+                                                "code": 409,
+                                                "message": "The requested identifier already exists."
+                                            }})),
+                                        );
+                                        return;
+                                    }
+                                }
+                                None => v["id"] = format!("gev{n}").into(),
+                            }
                             v["etag"] = "\"e1\"".into();
                             v["organizer"] = serde_json::json!({ "self": true });
                             if v["conferenceData"]["createRequest"].is_object() {
@@ -2551,6 +2571,66 @@ fn google_calendars_read_and_written(cx: &mut TestAppContext) {
                     && e.id == cleis_app::outlook::event_id(&key, &r.id)
             })
         })
+    });
+    // 21/12/2026 (D-306): an event already made in Google by another computer, or whose
+    // answer was lost: found by its id, changed, never made twice.
+    let brief = cleis_core::work::Event {
+        space: home,
+        title: "Brief".into(),
+        day: today + 3,
+        end_day: today + 3,
+        start: Some(9 * 60),
+        end: Some(10 * 60),
+        outside: Some(cleis_core::outside::OutsideRef {
+            calendar: key.clone(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let gid = cleis_core::ics::google_id(&cleis_app::outlook::event_tx(brief.id)).unwrap();
+    st.events
+        .lock()
+        .unwrap()
+        .get_mut("lea@example-mail.com")
+        .unwrap()
+        .push(serde_json::json!({
+            "id": gid, "summary": "Brief (old)", "etag": "\"e0\"",
+            "start": {"dateTime": "2026-01-01T09:00:00Z"},
+            "end": {"dateTime": "2026-01-01T10:00:00Z"},
+            "organizer": {"self": true}
+        }));
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.vault.put_event(&brief).unwrap();
+            s.agenda.events.push(brief.clone());
+        }
+        cleis_app::outlook::read_accounts(a, cx);
+    });
+    until(cx, "the event found again, changed", |cx| {
+        local(cx, "Brief").is_some_and(|e| e.outside.as_ref().is_some_and(|r| r.id == gid))
+    });
+    {
+        let all = st.events.lock().unwrap();
+        let copies: Vec<_> = all["lea@example-mail.com"]
+            .iter()
+            .filter(|e| {
+                e["summary"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("Brief"))
+            })
+            .collect();
+        assert_eq!(copies.len(), 1, "one copy in Google");
+        assert_eq!(copies[0]["summary"], "Brief");
+    }
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let n = s
+            .agenda
+            .events
+            .iter()
+            .filter(|e| e.title.starts_with("Brief"))
+            .count();
+        assert_eq!(n, 1, "one in Cleis");
     });
     // Deleted in Cleis: gone from Google.
     let mood = local(cx, "Mood board").unwrap();

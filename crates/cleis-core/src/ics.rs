@@ -1361,6 +1361,7 @@ pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
                 o => o.to_owned(),
             })
     };
+    let tx = tx_of_google_id(&id);
     Some(Instance {
         id,
         title: v["summary"].as_str().unwrap_or_default().to_owned(),
@@ -1376,8 +1377,35 @@ pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         change: v["etag"].as_str().unwrap_or_default().to_owned(),
         answer,
         private: matches!(v["visibility"].as_str(), Some("private" | "confidential")),
-        tx: None,
+        tx,
     })
+}
+
+/// 21/12/2026: the id Cleis gives an event or a task's copy it makes in Google Calendar, from
+/// its `transactionId` (`cleis-event-<uuid>`, `cleis-task-<uuid>`): Google makes it once
+/// (409 "duplicate" the second time) and another computer knows it for Cleis's.
+pub fn google_id(tx: &str) -> Option<String> {
+    let (tag, id) = if let Some(x) = tx.strip_prefix("cleis-task-") {
+        ("t", x)
+    } else {
+        ("e", tx.strip_prefix("cleis-event-")?)
+    };
+    let u = uuid::Uuid::parse_str(id).ok()?;
+    Some(format!("cleis{tag}{}", u.simple()))
+}
+
+/// The `transactionId` a Google event made by Cleis stands for (an instance of a series
+/// included: `<id>_<date>`).
+pub fn tx_of_google_id(id: &str) -> Option<String> {
+    let base = id.split('_').next()?;
+    let rest = base.strip_prefix("cleis")?;
+    let (tag, hex) = rest.split_at_checked(1)?;
+    let u = uuid::Uuid::parse_str(hex).ok()?;
+    match tag {
+        "t" => Some(format!("cleis-task-{u}")),
+        "e" => Some(format!("cleis-event-{u}")),
+        _ => None,
+    }
 }
 
 /// An event written for Google (a new one, or the fields changed of one): times in UTC; `meet`:
@@ -1751,5 +1779,32 @@ mod tests {
         let g = to_google(&whole, &to_utc, false);
         assert_eq!(g["end"]["date"], "2026-12-03");
         assert!(g.get("conferenceData").is_none());
+    }
+}
+
+#[cfg(test)]
+mod google_id_tests {
+    use super::*;
+
+    #[test]
+    fn google_ids_of_cleis_copies() {
+        let u = uuid::Uuid::parse_str("01a26046-f1fc-7161-937a-5f2d158db445").unwrap();
+        let task = format!("cleis-task-{u}");
+        let event = format!("cleis-event-{u}");
+        let gt = google_id(&task).unwrap();
+        assert_eq!(gt, "cleist01a26046f1fc7161937a5f2d158db445");
+        // Google's rule: base32hex (0-9, a-v), 5 to 1024 characters.
+        assert!(
+            gt.chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='v').contains(&c))
+        );
+        assert_eq!(tx_of_google_id(&gt).as_deref(), Some(task.as_str()));
+        let ge = google_id(&event).unwrap();
+        assert_eq!(
+            tx_of_google_id(&format!("{ge}_20261221T090000Z")),
+            Some(event)
+        );
+        assert_eq!(tx_of_google_id("abc123"), None);
+        assert_eq!(google_id("other"), None);
     }
 }
