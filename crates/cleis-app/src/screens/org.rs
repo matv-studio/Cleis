@@ -3927,6 +3927,13 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .test_support(),
         );
     }
+    // 21/12/2026 (request of 17:21): Logs at the foot of the navigation, as in Settings.
+    let nav = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .child(nav)
+        .child(super::logs::nav_foot(s, t, false, "act-Logs", cx));
     let title = match ui.log_action {
         Some(a) => tr(a.label()).to_owned(),
         None => tr("All events").to_owned(),

@@ -4022,5 +4022,9 @@
   "Take out of the space": "Retirer de l'espace",
   "Add member": "Ajouter un membre",
   "New contacts folder": "Nouveau dossier de contacts",
-  "New Stack space": "Nouvel espace Stack"
+  "New Stack space": "Nouvel espace Stack",
+  "Settings › Logs": "Réglages › Journaux",
+  "A record sent again and again: slowed down to one sending every 30 seconds": "Un enregistrement envoyé sans cesse : ralenti à un envoi toutes les 30 secondes",
+  "Contacts not fully synced: {}": "Contacts pas entièrement synchronisés : {}",
+  "{}: linked twice, not synced (unlink one of them)": "{} : lié deux fois, non synchronisé (délier l'un des deux)"
 }

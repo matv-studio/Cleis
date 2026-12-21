@@ -20939,3 +20939,39 @@ fn logs_kept_picked_copied_and_ignored(cx: &mut TestAppContext) {
     });
     assert!(ignored);
 }
+
+/// 21/12/2026 (request of 17:02): the Activity tab opens Settings › Logs, with the count of
+/// errors not reviewed; the gear goes back to Activity.
+#[gpui_kit::test]
+fn activity_opens_the_logs(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        cleis_app::demo::org(s);
+        s.client_log.add(
+            cleis_app::client_log::Level::Error,
+            "Sync",
+            "1 change not taken by the server (label colours): its copy put back",
+            "",
+            "",
+        );
+        a.open_tab(cleis_app::app::Tab::Activity, None, cx);
+    });
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "act-Logs") && window_has(cx, h, "act-logs-unseen"));
+    act(cx, h, |w, cx| w.click("act-Logs", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.tab, cleis_app::app::Tab::Settings);
+        assert!(cleis_app::screens::settings::on_page(
+            s,
+            cleis_app::screens::logs::PAGE
+        ));
+        assert!(matches!(
+            s.before_settings,
+            Some((cleis_app::app::Tab::Activity, _))
+        ));
+    });
+}

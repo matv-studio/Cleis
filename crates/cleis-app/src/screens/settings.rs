@@ -377,50 +377,7 @@ pub fn page(
     // errors not reviewed (24 h).
     {
         let active = current_page == super::logs::PAGE;
-        let unseen = s.client_log.unseen_errors(cleis_core::now());
-        nav = nav
-            .child(div().flex_1().min_h(px(12.)))
-            .child(div().mx(px(2.)).my(px(6.)).h(px(1.)).bg(t.line))
-            .child(
-                div()
-                    .id("set-Logs")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .h(CONTROL_MD)
-                    .flex_none()
-                    .px(px(8.))
-                    .rounded(RADIUS_MD)
-                    .cursor_pointer()
-                    .text_color(if active { t.accent_text } else { t.text_muted })
-                    .when(active, |d| d.bg(t.accent_soft))
-                    .hover(|d| d.bg(t.surface_hover))
-                    .child(icon(
-                        "note",
-                        16.,
-                        if active { t.accent_text } else { t.text_muted },
-                    ))
-                    .child(tr("Logs"))
-                    .when(unseen > 0, |d| {
-                        d.child(
-                            div()
-                                .id("set-logs-unseen")
-                                .ml_auto()
-                                .px(px(6.))
-                                .rounded(px(8.))
-                                .bg(t.danger_bg)
-                                .text_color(t.danger_text)
-                                .text_size(TEXT_XS)
-                                .font_weight(W_MEDIUM)
-                                .child(unseen.to_string())
-                                .test_support(),
-                        )
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.go_to_page(super::logs::PAGE, cx);
-                    }))
-                    .test_support(),
-            );
+        nav = nav.child(super::logs::nav_foot(s, t, active, "set-Logs", cx));
     }
     // Mockup 97: the logs fill the page, their list scrolling by itself.
     if current_page == super::logs::PAGE {

@@ -833,6 +833,17 @@ impl CleisApp {
     }
 
     /// Details of the bar at the bottom of the window: Logs, on its line.
+    /// 21/12/2026 (request of 17:02): Settings › Logs opened from another tab (Activity), back
+    /// to it by the gear.
+    pub fn logs_open(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.tab != crate::app::Tab::Settings {
+            s.before_settings = Some((s.tab, s.scope.clone()));
+            self.open_tab(crate::app::Tab::Settings, None, cx);
+        }
+        self.go_to_page(PAGE, cx);
+    }
+
     pub fn logs_open_message(&mut self, message: &str, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         let Some(key) = s.client_log.line_of(message).map(LogLine::key) else {
@@ -866,4 +877,65 @@ pub fn group_server(l: cleis_core::org::ServerLogs) -> ClientLog {
         );
     }
     out
+}
+
+/// Mockup 97: Logs at the foot of a tab's navigation (Settings; Activity, 21/12/2026), below a
+/// line, with its count of errors not reviewed (24 h).
+pub fn nav_foot(
+    s: &Session,
+    t: &Tokens,
+    active: bool,
+    id: &'static str,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::Div {
+    let unseen = s.client_log.unseen_errors(cleis_core::now());
+    let unseen_id = if id == "set-Logs" {
+        "set-logs-unseen"
+    } else {
+        "act-logs-unseen"
+    };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .child(div().flex_1().min_h(px(12.)))
+        .child(div().mx(px(2.)).my(px(6.)).h(px(1.)).bg(t.line))
+        .child(
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .h(CONTROL_MD)
+                .flex_none()
+                .px(px(8.))
+                .rounded(RADIUS_MD)
+                .cursor_pointer()
+                .text_color(if active { t.accent_text } else { t.text_muted })
+                .when(active, |d| d.bg(t.accent_soft))
+                .hover(|d| d.bg(t.surface_hover))
+                .child(icon(
+                    "note",
+                    16.,
+                    if active { t.accent_text } else { t.text_muted },
+                ))
+                .child(tr("Logs"))
+                .when(unseen > 0, |d| {
+                    d.child(
+                        div()
+                            .id(unseen_id)
+                            .ml_auto()
+                            .px(px(6.))
+                            .rounded(px(8.))
+                            .bg(t.danger_bg)
+                            .text_color(t.danger_text)
+                            .text_size(TEXT_XS)
+                            .font_weight(W_MEDIUM)
+                            .child(unseen.to_string())
+                            .test_support(),
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.logs_open(cx)))
+                .test_support(),
+        )
 }
