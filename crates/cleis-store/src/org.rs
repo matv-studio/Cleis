@@ -255,6 +255,14 @@ impl Vault {
                     &format!("DELETE FROM {db}.purged WHERE kind = ?1 AND id = ?2"),
                     params![k, i],
                 )?;
+                // 21/12/2026: no longer waiting to be sent, so the server's copy (pulled whole
+                // again) replaces it; sent again at each sync before, refused each time.
+                self.conn.execute(
+                    &format!(
+                        "UPDATE {db}.records SET pushed = changed WHERE kind = ?1 AND id = ?2"
+                    ),
+                    params![k, i],
+                )?;
             }
             if let Some(s) = space.and_then(|s| s.parse().ok()) {
                 spaces.insert(SpaceId(s));
@@ -729,6 +737,38 @@ mod tests {
         a.set_volatile("org1");
         assert_eq!(a.org_cursor("org1").unwrap(), 0);
         assert!(a.entries().unwrap().is_empty());
+    }
+
+    /// 21/12/2026: a change the server refused is not sent again at each sync.
+    #[test]
+    fn refused_row_not_sent_again() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a =
+            Vault::create(&d.path().join("a"), "pw", KdfParams::insecure_for_tests()).unwrap();
+        let info = SpaceInfo {
+            id: SpaceId::new(),
+            name: "General".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: false,
+            unfiled: false,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+        };
+        a.create_org_space("org1", info.clone()).unwrap();
+        let e = Entry::new(info.id, "Figma");
+        a.put_entry(&e).unwrap();
+        let dirty = a.org_dirty("org1").unwrap();
+        assert_eq!(dirty.len(), 1);
+        let refused: Vec<(String, String)> = dirty
+            .iter()
+            .map(|r| (r.kind.clone(), r.id.clone()))
+            .collect();
+        assert_eq!(a.org_refused(&refused).unwrap(), vec![info.id]);
+        assert!(a.org_dirty("org1").unwrap().is_empty());
     }
 
     #[test]
