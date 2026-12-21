@@ -20343,6 +20343,8 @@ fn phone_added_from_settings(cx: &mut TestAppContext) {
     act(cx, h, |w, cx| w.click("tab-Settings", cx));
     act(cx, h, |w, cx| w.click("set-Account", cx));
     act(cx, h, |w, cx| w.click("sub-Devices", cx));
+    // 21/12/2026: the page's scroll to the card may not be over yet (seen on Windows).
+    reveal(cx, h, "add-phone-open");
     act(cx, h, |w, cx| w.click("add-phone-open", cx));
     assert!(window_has(cx, h, "add-phone-qr") && window_has(cx, h, "add-phone-waiting"));
     let (code, payload) = app.read_with(cx, |a, _| {
