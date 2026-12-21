@@ -1040,4 +1040,8 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `sm-remove-<id>-<membre>` (survol de `smrow-…`), People `spaces-<membre>` (survol de
   `member-<membre>`). Démo `--menu spaces-others|space-add|people-reserved` ; essai
   `every_space_not_reserved_reaches_admins` (tests/org.rs).
-
+- Boîtes et doubles (D-306) : tout plan de synchro de contacts passe par `cleis_core::mailbox::plan`
+  (identité, plafonds, `erases_too_many`) ; un dossier distant, un seul dossier lié. Une fiche
+  fusionnée par l'appli (`clabel`, page) ne se réécrit que si la fusion change le contenu
+  (`to_write`, `changed`) : une copie mise à part diffère par son chiffrement seul. Envois
+  répétés : `org::hold_runaways` (essai `a_record_sent_in_a_loop_is_slowed_down`).

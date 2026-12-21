@@ -15783,7 +15783,18 @@ fn audit_apply(
                         _ => {}
                     }
                 }
-                if st.page.as_deref() == Some("merge") {
+                if matches!(st.page.as_deref(), Some("merge") | Some("merge-many")) {
+                    // 21/12/2026: six copies of one person (the cards wrap).
+                    if st.page.as_deref() == Some("merge-many")
+                        && let Some(c) = s.contacts.first().cloned()
+                    {
+                        for _ in 0..5 {
+                            let mut copy = c.clone();
+                            copy.id = cleis_core::ContactId::new();
+                            let _ = s.vault.put_contact(&copy);
+                            s.contacts.push(copy);
+                        }
+                    }
                     s.contacts_ui.filter = cleis_app::screens::contacts::ContactFilter::Merge;
                 } else if let Some(p) = st.page.as_deref() {
                     s.settings_page = match p {
@@ -16008,6 +16019,8 @@ fn no_overflow_where_it_was_seen(cx: &mut TestAppContext) {
         "calsplit-hours --demo --unlocked --tab calendar --cal split-hours",
         "cal-plus-open --demo --unlocked --tab calendar --menu cal-plus-open",
         "org-stack --demo --unlocked --tab settings --page org-stack",
+        // 21/12/2026: six copies of one person in Merge & fix.
+        "merge-many --demo --unlocked --tab contacts --page merge-many",
     ];
     let found: Vec<String> = states
         .iter()

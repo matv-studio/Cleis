@@ -1740,9 +1740,9 @@ impl CleisApp {
         // S-13 (mockup 91): nothing of an organization on a server kept on this computer.
         crate::screens::leave_disk::before_sync(s, &key);
         let lazy = s.vault.is_volatile_org(&key);
-        let Some(o) = s.org.as_mut() else { return };
         // A space just made, not yet on the server (its request still on its way): its records
         // wait for the next sync, instead of being refused and put back (lot 70, 10/12/2026).
+        let Some(o) = s.org.as_ref() else { return };
         let known: Option<std::collections::BTreeSet<SpaceId>> = o
             .state
             .as_ref()
@@ -1751,6 +1751,18 @@ impl CleisApp {
         if let Some(k) = &known {
             rows.retain(|r| k.contains(&r.space));
         }
+        let held = hold_runaways(&mut s.sent_times, &mut rows, cleis_core::now());
+        if !held.is_empty() {
+            let org = s.org.as_ref().map(|o| o.m.name.clone()).unwrap_or_default();
+            s.client_log.add(
+                crate::client_log::Level::Error,
+                "Sync",
+                "A record sent again and again: slowed down to one sending every 30 seconds",
+                &held.join("\n"),
+                &org,
+            );
+        }
+        let Some(o) = s.org.as_mut() else { return };
         let push = Changes {
             rows,
             purged: s.vault.org_unsent_purges(&key).unwrap_or_default(),
@@ -4844,5 +4856,79 @@ fn refused_kind(kind: &str) -> &'static str {
         k if k.starts_with("r.") => "Reelin",
         k if k.starts_with('b') && k.len() > 1 => "billing",
         _ => "other",
+    }
+}
+
+/// How many sendings of one record within `RUNAWAY_SPAN` seconds mark it as sent in a loop.
+pub const RUNAWAY_SENDS: usize = 20;
+pub const RUNAWAY_SPAN: i64 = 300;
+/// Past that, one sending of it every `RUNAWAY_GAP` seconds.
+pub const RUNAWAY_GAP: i64 = 30;
+
+/// 21/12/2026 (four computers sent the label colours to each other every second): a record
+/// sent more than `RUNAWAY_SENDS` times in five minutes waits `RUNAWAY_GAP` seconds between
+/// two sendings; it stays changed here and goes later (nothing lost). Returns the records held
+/// back this time ("kind/id"), the others noted as sent.
+pub fn hold_runaways(
+    seen: &mut std::collections::HashMap<(String, String), Vec<i64>>,
+    rows: &mut Vec<cleis_core::org::Row>,
+    now: i64,
+) -> Vec<String> {
+    seen.retain(|_, v| {
+        v.retain(|t| now - *t < RUNAWAY_SPAN);
+        !v.is_empty()
+    });
+    let mut held = vec![];
+    rows.retain(|r| {
+        let times = seen.entry((r.kind.clone(), r.id.clone())).or_default();
+        let last = times.last().copied().unwrap_or(i64::MIN);
+        if times.len() >= RUNAWAY_SENDS && now - last < RUNAWAY_GAP {
+            held.push(format!("{}/{}", r.kind, r.id));
+            return false;
+        }
+        times.push(now);
+        true
+    });
+    held
+}
+
+#[cfg(test)]
+mod runaway_tests {
+    use super::*;
+
+    fn row(id: &str) -> cleis_core::org::Row {
+        cleis_core::org::Row {
+            kind: "clabel".into(),
+            id: id.into(),
+            space: cleis_core::SpaceId::new(),
+            sealed: vec![],
+            rev: 0,
+            updated: 0,
+            deleted: None,
+            changed: 0,
+            key_gen: 0,
+        }
+    }
+
+    #[test]
+    fn a_record_sent_in_a_loop_is_slowed_down() {
+        let mut seen = Default::default();
+        for t in 0..RUNAWAY_SENDS as i64 {
+            let mut rows = vec![row("a"), row("b")];
+            assert!(hold_runaways(&mut seen, &mut rows, t * 2).is_empty());
+            assert_eq!(rows.len(), 2);
+        }
+        let t = RUNAWAY_SENDS as i64 * 2;
+        let mut rows = vec![row("a")];
+        assert_eq!(hold_runaways(&mut seen, &mut rows, t), vec!["clabel/a"]);
+        assert!(rows.is_empty(), "held back, still changed in the vault");
+        let mut rows = vec![row("c")];
+        assert!(
+            hold_runaways(&mut seen, &mut rows, t).is_empty(),
+            "others go"
+        );
+        let mut rows = vec![row("a")];
+        assert!(hold_runaways(&mut seen, &mut rows, t + RUNAWAY_GAP).is_empty());
+        assert_eq!(rows.len(), 1, "one sending every 30 seconds");
     }
 }

@@ -341,6 +341,12 @@ impl CleisApp {
                 from: String::new(),
             });
         }
+        // D-306: contacts hidden (locked) are not in the list: never a sync then, it would take
+        // them for deleted.
+        if m.folders.iter().any(|f| s.hides("contacts", f.space)) {
+            s.mailbox.accounts_busy.remove(id);
+            return;
+        }
         let locals: Vec<Vec<Contact>> = m
             .folders
             .iter()
@@ -433,7 +439,17 @@ impl CleisApp {
         now.refresh = m.refresh;
         now.expires = m.expires;
         now.last_at = at;
-        now.last_error = None;
+        // D-306: a folder stopped (linked twice, an error, too many to erase) says why.
+        now.last_error = m.last_error.clone();
+        if let Some(e) = &m.last_error {
+            s.client_log.add(
+                crate::client_log::Level::Error,
+                "Accounts",
+                &crate::trf!("Contacts not fully synced: {}", crate::i18n::tr_dynamic(e)),
+                "",
+                "",
+            );
+        }
         now.updated = at;
         let _ = s.vault.put_mailbox(&now);
         if changed {

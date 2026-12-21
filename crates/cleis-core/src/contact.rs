@@ -646,19 +646,34 @@ impl SharedLabels {
             .filter(|l| !l.starts_with('\u{1}'))
     }
 
-    /// Both versions label by label, the later choice of each kept.
+    /// Both versions label by label, the later choice of each kept. Two choices of the same
+    /// second keep the greater colour (21/12/2026): every computer ends with the same record,
+    /// whatever the order the copies came in (each kept its own and sent it again, endlessly).
     pub fn merged(&self, other: &SharedLabels) -> SharedLabels {
         let mut out = self.clone();
         for (l, c) in &other.colors {
             let theirs = other.stamps.get(l).copied().unwrap_or(0);
             let mine = out.stamps.get(l).copied().unwrap_or(-1);
-            if theirs > mine {
+            let tie_won = theirs == mine && out.colors.get(l).is_some_and(|m| c > m);
+            if theirs > mine || tie_won {
                 out.colors.insert(l.clone(), c.clone());
                 out.stamps.insert(l.clone(), theirs);
             }
         }
         out.updated = self.updated.max(other.updated);
         out
+    }
+
+    /// The same colours, chosen at the same dates (`updated` left out): nothing to send.
+    pub fn same_choices(&self, other: &SharedLabels) -> bool {
+        self.colors == other.colors && self.stamps == other.stamps
+    }
+
+    /// `other` (a copy a sync set aside) merged into this one: the record to write and send,
+    /// or `None` when the merge changes nothing kept here.
+    pub fn to_write(&self, other: &SharedLabels) -> Option<SharedLabels> {
+        let m = self.merged(other);
+        (!m.same_choices(self)).then_some(m)
     }
 }
 
@@ -681,5 +696,25 @@ mod shared_labels_tests {
         r.rename("Client", "Customer", 30);
         assert_eq!(r.color("Customer"), Some("green"));
         assert_eq!(r.color("Client"), None);
+    }
+
+    /// 21/12/2026: four computers sent the label colours back and forth every second. Merging
+    /// in any order gives one record, and merging it again changes nothing.
+    #[test]
+    fn merges_meet_whatever_the_order() {
+        let mut a = SharedLabels::default();
+        let mut b = SharedLabels::default();
+        a.set("Client", "blue", 10);
+        b.set("Client", "green", 10);
+        a.set("VIP", "orange", 4);
+        b.set("Tech", "grey", 7);
+        let ab = a.merged(&b);
+        let ba = b.merged(&a);
+        assert!(ab.same_choices(&ba), "same record on both computers");
+        assert!(ab.merged(&a).same_choices(&ab));
+        assert!(ab.merged(&b).same_choices(&ab));
+        assert!(ab.merged(&ab).same_choices(&ab));
+        assert!(ab.to_write(&a).is_none() && ab.to_write(&b).is_none());
+        assert!(a.to_write(&b).is_some());
     }
 }

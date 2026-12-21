@@ -278,7 +278,7 @@ fn remotes(m: &Mailbox, folder: &str) -> Result<Vec<Remote>, String> {
 }
 
 /// Writes a Cleis contact in the mailbox (`remote`: over that one); gives its id and stamp.
-fn write(
+fn write_contact(
     m: &Mailbox,
     folder: &str,
     c: &Contact,
@@ -363,6 +363,98 @@ pub(crate) struct LinkOut {
     kept: Vec<(ContactId, Contact)>,
 }
 
+/// One folder brought into line; `out` holds what was done, also when an error stops it.
+fn sync_folder(
+    at: &Mailbox,
+    link: &FolderLink,
+    mine: &[Contact],
+    write: bool,
+    out: &mut LinkOut,
+) -> Result<(), String> {
+    let theirs = remotes(at, &link.remote)?;
+    let steps = plan(link, mine, &theirs, write);
+    // D-306: never many contacts taken out at once (a folder read short, contacts hidden).
+    if cleis_core::mailbox::erases_too_many(link, &steps) {
+        return Err(format!(
+            "{}: too many contacts would be erased at once, nothing done",
+            link.remote_name
+        ));
+    }
+    for step in steps {
+        match step {
+            Step::Keep { id, linked } => match linked {
+                Some(l) => {
+                    out.links.insert(id, l);
+                }
+                None => {
+                    out.links.remove(&id);
+                }
+            },
+            Step::Take {
+                id,
+                remote,
+                stamp,
+                both,
+            } => {
+                if let Some(r) = theirs.iter().find(|r| r.id == remote) {
+                    out.take.push((id, remote, stamp, r.contact.clone(), both));
+                }
+            }
+            Step::Add {
+                remote,
+                stamp,
+                contact,
+            } => {
+                out.links.retain(|_, l| l.remote != remote);
+                out.add.push((remote, stamp, *contact));
+            }
+            Step::Trash { id } => {
+                out.links.remove(&id);
+                out.trash.push(id);
+            }
+            Step::Create { id } => {
+                if let Some(c) = mine.iter().find(|c| c.id == id) {
+                    let (remote, stamp) = write_contact(at, &link.remote, c, None)?;
+                    out.links.insert(
+                        id,
+                        Linked {
+                            remote,
+                            stamp,
+                            local: c.updated,
+                        },
+                    );
+                }
+            }
+            Step::Send {
+                id,
+                remote,
+                stamp,
+                both,
+            } => {
+                if both && let Some(r) = theirs.iter().find(|r| r.id == remote) {
+                    out.kept.push((id, r.contact.clone()));
+                }
+                if let Some(c) = mine.iter().find(|c| c.id == id) {
+                    let (_, stamp) = write_contact(at, &link.remote, c, Some((&remote, &stamp)))?;
+                    out.links.insert(
+                        id,
+                        Linked {
+                            remote,
+                            stamp,
+                            local: c.updated,
+                        },
+                    );
+                }
+            }
+            Step::Delete { remote } => {
+                delete(at, &remote)?;
+                out.links.retain(|_, l| l.remote != remote);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The sync's network part (off the interface thread).
 pub(crate) fn run(
     mut m: Mailbox,
@@ -374,88 +466,39 @@ pub(crate) fn run(
     if !m.contacts_on {
         return Ok((m, outs));
     }
+    // D-306: one Cleis folder per mailbox folder and one mailbox folder per Cleis folder; a
+    // second link to either (two "Uncategorized" on one Contacts folder) fed each other a copy
+    // of every contact at each sync. It is left as it is, not synced.
+    let mut spaces_seen: std::collections::BTreeSet<SpaceId> = Default::default();
+    let mut remotes_seen: std::collections::BTreeSet<(String, String)> = Default::default();
+    let mut problem: Option<String> = None;
     for (link, mine) in m.folders.iter().zip(&locals) {
-        // Mockup 88c: the shared mailbox the folder is in.
-        let at = m.at(&link.from);
-        let theirs = remotes(&at, &link.remote)?;
         let mut out = LinkOut {
             links: link.links.clone(),
             ..Default::default()
         };
-        for step in plan(link, mine, &theirs, m.write) {
-            match step {
-                Step::Keep { id, linked } => match linked {
-                    Some(l) => {
-                        out.links.insert(id, l);
-                    }
-                    None => {
-                        out.links.remove(&id);
-                    }
-                },
-                Step::Take {
-                    id,
-                    remote,
-                    stamp,
-                    both,
-                } => {
-                    if let Some(r) = theirs.iter().find(|r| r.id == remote) {
-                        out.take.push((id, remote, stamp, r.contact.clone(), both));
-                    }
-                }
-                Step::Add {
-                    remote,
-                    stamp,
-                    contact,
-                } => {
-                    out.links.retain(|_, l| l.remote != remote);
-                    out.add.push((remote, stamp, *contact));
-                }
-                Step::Trash { id } => {
-                    out.links.remove(&id);
-                    out.trash.push(id);
-                }
-                Step::Create { id } => {
-                    if let Some(c) = mine.iter().find(|c| c.id == id) {
-                        let (remote, stamp) = write(&at, &link.remote, c, None)?;
-                        out.links.insert(
-                            id,
-                            Linked {
-                                remote,
-                                stamp,
-                                local: c.updated,
-                            },
-                        );
-                    }
-                }
-                Step::Send {
-                    id,
-                    remote,
-                    stamp,
-                    both,
-                } => {
-                    if both && let Some(r) = theirs.iter().find(|r| r.id == remote) {
-                        out.kept.push((id, r.contact.clone()));
-                    }
-                    if let Some(c) = mine.iter().find(|c| c.id == id) {
-                        let (_, stamp) = write(&at, &link.remote, c, Some((&remote, &stamp)))?;
-                        out.links.insert(
-                            id,
-                            Linked {
-                                remote,
-                                stamp,
-                                local: c.updated,
-                            },
-                        );
-                    }
-                }
-                Step::Delete { remote } => {
-                    delete(&at, &remote)?;
-                    out.links.retain(|_, l| l.remote != remote);
-                }
+        let first = spaces_seen.insert(link.space)
+            && remotes_seen.insert((link.from.clone(), link.remote.clone()));
+        if !first || problem.is_some() {
+            if !first && problem.is_none() {
+                problem = Some(format!(
+                    "{}: linked twice, not synced (unlink one of them)",
+                    link.remote_name
+                ));
             }
+            outs.push(out);
+            continue;
+        }
+        // Mockup 88c: the shared mailbox the folder is in.
+        let at = m.at(&link.from);
+        // D-306: what was done before an error is kept (its links above all): the next sync
+        // starts from there instead of making everything again.
+        if let Err(e) = sync_folder(&at, link, mine, m.write, &mut out) {
+            problem = Some(e);
         }
         outs.push(out);
     }
+    m.last_error = problem;
     Ok((m, outs))
 }
 
@@ -888,7 +931,11 @@ impl CleisApp {
                                     m.refresh = fresh.refresh;
                                     m.expires = fresh.expires;
                                     for (space, (remote, name)) in got {
-                                        m.folders.retain(|f| f.space != space);
+                                        // D-306: one Cleis folder per mailbox folder.
+                                        m.folders.retain(|f| {
+                                            f.space != space
+                                                && !(f.remote == remote && f.from == from)
+                                        });
                                         m.folders.push(FolderLink {
                                             space,
                                             remote,
@@ -966,6 +1013,11 @@ impl CleisApp {
         let Some(key) = s.org.as_ref().map(|o| o.m.key()) else {
             return;
         };
+        // D-306: contacts hidden (locked) are not in the list: never a sync then, it would take
+        // them for deleted.
+        if m.folders.iter().any(|f| s.hides("contacts", f.space)) {
+            return;
+        }
         let locals: Vec<Vec<Contact>> = m
             .folders
             .iter()
@@ -1043,7 +1095,18 @@ impl CleisApp {
         now.expires = m.expires;
         now.last_at = at;
         now.last_by = by;
-        now.last_error = None;
+        // D-306: a folder stopped (linked twice, an error, too many to erase) says why.
+        now.last_error = m.last_error.clone();
+        if let Some(e) = &m.last_error {
+            s.mailbox.error = Some(e.clone());
+            s.client_log.add(
+                crate::client_log::Level::Error,
+                "Accounts",
+                &crate::trf!("Contacts not fully synced: {}", crate::i18n::tr_dynamic(e)),
+                "",
+                "",
+            );
+        }
         now.updated = at;
         let _ = s.vault.put_mailbox(&now);
         if changed {

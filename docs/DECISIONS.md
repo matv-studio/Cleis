@@ -4422,3 +4422,32 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - En suspens : le second « Uncategorized » vide reste à supprimer à la main ; un membre retiré
     d'un espace non réservé y est remis à la synchro suivante d'un admin (voulu).
 
+
+- **D-306 (21/12/2026, demande « impératif ») — Jamais un contact fait deux fois entre Cleis et
+  une boîte (Microsoft, Google) ; jamais un enregistrement renvoyé en boucle.**
+  - Constat (16:38) : contacts de l'organisation en double et en triple dans Cleis et dans
+    Outlook, deux « Uncategorized » ; (16:51) le journal d'activité rempli de « Edited · — ·
+    Uncategorized » par chaque ordinateur, chaque seconde ; (17:00) « 1 change not taken by the
+    server (label colours) » ×84.
+  - Causes : deux dossiers de Cleis liés au même dossier distant se nourrissaient l'un l'autre ;
+    des liens perdus (erreur au milieu d'une synchro : tout le travail fait jeté) refaisaient
+    chaque contact des deux côtés ; la fiche des couleurs d'étiquettes (`clabel`), mise à part à
+    chaque synchro parce que sa copie diffère par son chiffrement seul, était fusionnée puis
+    réécrite et renvoyée par chaque ordinateur, sans fin (refusée par le serveur quand une autre
+    était passée avant).
+  - Décidé : `mailbox::plan` rapproche par identité (`identity` : nom + e-mail, sinon nom +
+    téléphone, sinon nom + société) un contact non lié d'un contact distant non lié ; une copie
+    d'une identité déjà liée n'est ni créée ni ajoutée ; 200 créations au plus par tour
+    (`MAX_MADE_PER_SYNC`) ; une synchro qui effacerait plus de la moitié des liens (et plus de
+    10) est refusée (`erases_too_many`). Un dossier distant n'est lié qu'à un dossier de Cleis
+    (`mailbox_link_from`, `run` saute le second, avec un message) ; le travail fait avant une
+    erreur est gardé, l'erreur notée dans Settings › Logs ; rien ne se synchronise tant que les
+    contacts sont verrouillés. Couleurs d'étiquettes : réécrites seulement si la fusion change
+    quelque chose (`SharedLabels::to_write`), égalité de date départagée par la couleur (mêmes
+    fiches partout, dans n'importe quel ordre). Coupe-circuit général (`org::hold_runaways`) :
+    un enregistrement envoyé plus de 20 fois en 5 minutes ne part plus qu'une fois toutes les
+    30 s (rien de perdu, noté dans les journaux).
+  - En suspens : les doubles déjà faits se nettoient par Merge & fix (en écriture, un double lié
+    mis à la corbeille efface sa copie dans la boîte) ; le second « Uncategorized » à supprimer
+    à la main ; tant qu'un ordinateur garde une version d'avant, la boucle des couleurs peut
+    reprendre entre deux d'entre eux ; limite de débit côté serveur (Seamline) non faite.

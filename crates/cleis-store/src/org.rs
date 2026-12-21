@@ -631,6 +631,28 @@ mod tests {
         assert_eq!(merged.color("Client"), Some("teal"));
         assert_eq!(merged.color("trade:Gaffer"), Some("orange"));
         assert!(b.take_label_merges().unwrap().is_empty());
+        // 21/12/2026: the same colours from the server, sealed again (another nonce): set
+        // apart, and nothing to write back (every computer sent it again at each sync).
+        let mut both = merged.clone();
+        both.updated = 30;
+        b.put_shared_labels(&both).unwrap();
+        let mine = b.org_dirty("org1").unwrap();
+        b.org_pushed(&mine, &[]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        a.put_shared_labels(&both).unwrap();
+        let theirs = a.org_dirty("org1").unwrap();
+        b.org_apply(&theirs, &[]).unwrap();
+        let kept = b.shared_labels().unwrap();
+        let set_apart = b.take_label_merges().unwrap();
+        assert_eq!(
+            set_apart.len(),
+            1,
+            "its copy differs by its encryption alone"
+        );
+        assert!(
+            kept[0].to_write(&set_apart[0]).is_none(),
+            "nothing sent again"
+        );
     }
 
     fn general() -> SpaceInfo {

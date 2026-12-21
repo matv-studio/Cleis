@@ -4088,6 +4088,8 @@ fn merge_card(
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .when(diff, |d| d.text_color(t.auto_text))
                         .child(if v.is_empty() { "—".to_owned() } else { v }),
                 ),
@@ -4096,6 +4098,8 @@ fn merge_card(
     div()
         .id(SharedString::from(format!("merge-card-{id}")))
         .flex_1()
+        .min_w(px(240.))
+        .max_w(px(420.))
         .p(px(12.))
         .flex()
         .flex_col()
@@ -4618,7 +4622,9 @@ fn merge_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 .find(|c| c.id == keep)
                 .copied()
                 .unwrap_or(first);
-            let mut cards = div().flex().gap(px(12.));
+            // 21/12/2026: many copies of one person wrap onto more rows (they ran out of the
+            // card on the right).
+            let mut cards = div().flex().flex_wrap().gap(px(12.));
             for c in &members {
                 let other = if c.id == kept.id {
                     members

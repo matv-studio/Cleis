@@ -326,6 +326,9 @@ pub struct Session {
     /// Mockup 97: this computer's log, and Settings › Logs.
     pub client_log: crate::client_log::ClientLog,
     pub logs: crate::screens::logs::LogsUi,
+    /// 21/12/2026: when each record was last sent to an organization (kind, id → dates), so a
+    /// record sent again and again (two computers answering each other) is slowed down.
+    pub sent_times: std::collections::HashMap<(String, String), Vec<i64>>,
     /// 17/12/2026: the copies, in my accounts, of organization tasks given to me (kept in my
     /// vault, never in the shared task).
     pub task_copies:
@@ -2054,6 +2057,7 @@ impl CleisApp {
                     .map(|d| d.join("logs.json")),
             ),
             logs: Default::default(),
+            sent_times: Default::default(),
             task_copies,
             stack: Default::default(),
             promoted: Default::default(),

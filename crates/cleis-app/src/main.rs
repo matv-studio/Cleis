@@ -422,7 +422,18 @@ fn main() {
                                 Some("settings") => cleis_app::app::Tab::Settings,
                                 _ => cleis_app::app::Tab::Vault,
                             };
-                            if page.as_deref() == Some("merge") {
+                            if matches!(page.as_deref(), Some("merge") | Some("merge-many")) {
+                                // 21/12/2026: six copies of one person (the cards wrap).
+                                if page.as_deref() == Some("merge-many")
+                                    && let Some(c) = s.contacts.first().cloned()
+                                {
+                                    for _ in 0..5 {
+                                        let mut copy = c.clone();
+                                        copy.id = cleis_core::ContactId::new();
+                                        let _ = s.vault.put_contact(&copy);
+                                        s.contacts.push(copy);
+                                    }
+                                }
                                 s.contacts_ui.filter =
                                     cleis_app::screens::contacts::ContactFilter::Merge;
                             } else if let Some(p) = page.as_deref() {

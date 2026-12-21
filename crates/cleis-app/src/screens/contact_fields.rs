@@ -91,12 +91,16 @@ pub fn load_shared(s: &mut Session) {
     s.shared_labels = s.vault.shared_labels().unwrap_or_default();
     // 16/12/2026: two members' colours set apart by a sync are merged label by label (the
     // later choice of each), then sent again (a record kept whole lost the other's).
+    // 21/12/2026: written again only when the merge changes the colours kept here (each copy
+    // set aside differs by its encryption alone: every computer wrote and sent the record at
+    // each sync, endlessly, all of them in turn).
     for other in s.vault.take_label_merges().unwrap_or_default() {
-        let merged = match s.shared_labels.iter().find(|x| x.space == other.space) {
-            Some(mine) => mine.merged(&other),
-            None => other,
+        let Some(mine) = s.shared_labels.iter().find(|x| x.space == other.space) else {
+            continue;
         };
-        let mut merged = merged;
+        let Some(mut merged) = mine.to_write(&other) else {
+            continue;
+        };
         merged.updated = merged.updated.max(cleis_core::now());
         if s.vault.put_shared_labels(&merged).is_ok() {
             match s.shared_labels.iter_mut().find(|x| x.space == merged.space) {

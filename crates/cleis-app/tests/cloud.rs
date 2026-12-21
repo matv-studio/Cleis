@@ -3779,6 +3779,54 @@ fn account_contacts_read_and_written(cx: &mut TestAppContext) {
             .iter()
             .any(|(f, v)| f.is_empty() && v["givenName"] == "Iris")
     });
+    // D-306: links lost (the record put back by a server, a sync cut short), synced twice
+    // more: the same people are linked again, nothing doubles on either side.
+    let id = cleis_app::account_contacts::id_of(
+        cleis_core::outside::Provider::Microsoft,
+        "lea@example-studio.com",
+    );
+    for _ in 0..2 {
+        app.update(cx, |a, cx| {
+            let Phase::Main(s) = &mut a.phase else {
+                panic!()
+            };
+            let mut m = cleis_app::account_contacts::all(s)
+                .into_iter()
+                .find(|m| m.id == id)
+                .unwrap();
+            for f in &mut m.folders {
+                f.links.clear();
+            }
+            m.last_at = 0;
+            s.vault.put_mailbox(&m).unwrap();
+            a.account_contacts_sync(&id, cx);
+        });
+        until(cx, "synced again", |cx| {
+            app.read_with(cx, |a, _| match &a.phase {
+                Phase::Main(s) => !s.mailbox.accounts_busy.contains(&id),
+                _ => false,
+            })
+        });
+    }
+    let remote = |given: &str| {
+        st.ocontacts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(f, v)| f.is_empty() && v["givenName"] == given)
+            .count()
+    };
+    assert_eq!(remote("Iris"), 1, "not written twice to the account");
+    assert_eq!(remote("Nora"), 1);
+    let here = |given: &str| {
+        let given = given.to_owned();
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.contacts.iter().filter(|c| c.given == given).count(),
+            _ => 0,
+        })
+    };
+    assert_eq!(here("Iris"), 1, "not brought back twice");
+    assert_eq!(here("Nora"), 1);
     // Off: nothing more is read.
     let off = format!("acc-ct-off-{card}");
     reveal(cx, h, &off);
