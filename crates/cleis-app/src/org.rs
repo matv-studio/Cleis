@@ -1904,11 +1904,30 @@ impl CleisApp {
                     let spaces = s.vault.org_refused(&refused).unwrap_or_default();
                     o.full.extend(spaces);
                     o.again = true;
+                    // 21/12/2026: the server refuses for a right, but also for a copy older
+                    // than its own (another computer wrote it meanwhile): said without blaming
+                    // the role, with what it was.
+                    let mut what: Vec<&str> =
+                        refused.iter().map(|(k, _)| refused_kind(k)).collect();
+                    what.sort_unstable();
+                    what.dedup();
+                    let what = what
+                        .iter()
+                        .map(|w| crate::i18n::tr(w))
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     s.toast = Some(
                         if refused.len() == 1 {
-                            crate::i18n::tr_owned("1 change refused by your role: put back")
+                            crate::trf!(
+                                "1 change not taken by the server ({}): its copy put back",
+                                what
+                            )
                         } else {
-                            crate::trf!("{} changes refused by your role: put back", refused.len())
+                            crate::trf!(
+                                "{} changes not taken by the server ({}): its copies put back",
+                                refused.len(),
+                                what
+                            )
                         }
                         .into(),
                     );
@@ -4740,5 +4759,25 @@ pub fn apply_change(m: &mut MemberView, c: &MemberChange) {
     }
     if let Some(n) = &c.name {
         m.name = n.clone();
+    }
+}
+
+/// What a refused record was, in words (the toast of a push, 21/12/2026).
+fn refused_kind(kind: &str) -> &'static str {
+    match kind {
+        "entry" => "item",
+        "contact" => "contact",
+        "event" => "event",
+        "task" => "task",
+        "reply" => "answer",
+        "group" => "group",
+        "page" => "page",
+        "blob" => "file",
+        "mbox" => "mailbox",
+        "clabel" => "label colours",
+        "osub" => "calendar link",
+        k if k.starts_with("r.") => "Reelin",
+        k if k.starts_with('b') && k.len() > 1 => "billing",
+        _ => "other",
     }
 }

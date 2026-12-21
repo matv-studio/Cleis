@@ -723,7 +723,16 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             },
         )));
     }
-    for (i, b) in st.backups.iter().enumerate() {
+    // 21/12/2026: the last five, the rest behind "Show N more", as in My account.
+    const SHOWN: usize = 5;
+    let more = st.backups.len().saturating_sub(SHOWN);
+    let all = o.ui.storage_all;
+    for (i, b) in st
+        .backups
+        .iter()
+        .enumerate()
+        .take(if all { usize::MAX } else { SHOWN })
+    {
         let on_server = b.copy.is_none();
         let group = SharedString::from(format!("st-bk-{i}"));
         let (n1, n2, n3) = (b.name.clone(), b.name.clone(), b.name.clone());
@@ -840,6 +849,20 @@ pub fn page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                 })
                 .test_support(),
         );
+    }
+    if more > 0 {
+        hist = hist.child(crate::screens::sync::more_row(
+            "st-more",
+            more,
+            all,
+            t,
+            cx.listener(|this, _, _, cx| {
+                if let Some(o) = crate::screens::org::org_mut(this) {
+                    o.ui.storage_all = !o.ui.storage_all;
+                }
+                cx.notify();
+            }),
+        ));
     }
     let server = server
         .child(copies)

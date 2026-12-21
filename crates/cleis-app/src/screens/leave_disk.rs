@@ -3,6 +3,10 @@
 //! or holds older sent, then everything of the organization erased from the vault file (and its
 //! pieces from the Stack folder); it comes back from the server, in memory only. Close stays off
 //! until it is done; the server out of reach: nothing erased, tried again at the next start.
+//!
+//! 21/12/2026: shown like the organization's lock card, in its places only (its Vault, its
+//! Library sections, its Team planning, Billing), never over the whole window: the rest of the
+//! vault stays usable meanwhile.
 
 use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
@@ -169,7 +173,34 @@ fn line(t: &Tokens, state: u8, title: String, detail: String) -> gpui_kit::Div {
     )
 }
 
-pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpui_kit::Div> {
+/// The organization moving its data to the server, while its card is up.
+pub fn leaving(s: &Session) -> Option<&str> {
+    s.leave_disk
+        .as_ref()
+        .filter(|l| !l.closed)
+        .map(|l| l.org.as_str())
+}
+
+/// The space belongs to the organization moving its data (its places show the card).
+pub fn holds(s: &Session, space: cleis_core::SpaceId) -> bool {
+    leaving(s).is_some_and(|k| s.org_of(space).is_some_and(|o| o.m.key() == k))
+}
+
+/// The card, in the place of the organization's items, centred like its lock card.
+pub fn card(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl IntoElement {
+    div()
+        .id("leave-disk-place")
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(24.))
+        .children(body(s, t, cx))
+}
+
+fn body(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<impl IntoElement> {
     let l = s.leave_disk.as_ref().filter(|l| !l.closed)?;
     let at = match l.step {
         Step::Comparing | Step::Unreached => 0,
@@ -190,6 +221,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpu
     let body = dialog_box(t)
         .id("leave-disk")
         .w(px(560.))
+        .max_w_full()
         .child(
             div()
                 .flex()
@@ -198,7 +230,7 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpu
                 .font_weight(W_STRONG)
                 .text_size(TEXT_LG)
                 .child(icon("cloud", 16., t.text))
-                .child(crate::trf!("{} now lives on its server only", l.name)),
+                .child(tr("Moving local data to server")),
         )
         .child(line(
             t,
@@ -239,9 +271,11 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpu
                         } else {
                             t.text_faint
                         })
-                        .child(tr(
-                            "Server not reached: nothing erased, tried again at the next start",
-                        )),
+                        .when(l.step == Step::Unreached, |d| {
+                            d.child(tr(
+                                "Server not reached: nothing erased, tried again at the next start",
+                            ))
+                        }),
                 )
                 .child(
                     button("leave-disk-close", t, BtnKind::Primary, false)
@@ -260,5 +294,5 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<gpu
                         .test_support(),
                 ),
         );
-    Some(scrim(t).child(body.test_support()))
+    Some(body.test_support())
 }

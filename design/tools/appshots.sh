@@ -258,6 +258,9 @@ for theme in ${THEMES:-dark}; do
   shot "storage93-relocate-$theme" --demo --unlocked --tab settings --page org-backups --menu relocate --theme $theme
   shot "storage93-smb-$theme" --demo --unlocked --tab settings --page org-backups --menu copy-smb --theme $theme
   shot "storage93-nas-$theme" --demo --unlocked --tab settings --page org-backups --menu copy-nas --theme $theme
+  # 21/12/2026: the move of an organization to its server, in its places only.
+  shot "leave-disk-$theme" --demo --unlocked --menu leave-disk --theme $theme
+  shot "leave-disk-personal-$theme" --demo --unlocked --menu leave-disk-personal --theme $theme
   shot "moved-before-$theme" --demo --unlocked --tab settings --page server --menu moved-before --theme $theme
   shot "members-not-since-$theme" --demo --unlocked --tab settings --page members --menu members-not-since --theme $theme
   # Audit of 02/12/2026: every demo state has its capture (they were reachable but never taken).

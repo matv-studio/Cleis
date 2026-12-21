@@ -348,6 +348,8 @@ pub struct OrgUi {
     pub log_days: Option<u32>,
     /// Its Sync & backups page: every backup shown, not only the 5 latest (mockup 50f).
     pub backups_all: bool,
+    /// Settings › the organization's data: its whole History shown (21/12/2026).
+    pub storage_all: bool,
     /// Backup asked to be restored (confirmation).
     pub restore: Option<std::path::PathBuf>,
     /// Settings › Devices, as last fetched.
@@ -4289,6 +4291,24 @@ pub fn pin_shown(s: &Session) -> Option<&OrgSession> {
     })
 }
 
+/// 21/12/2026: the organization moving its data to its server is the one the Vault shows (its
+/// tab or its section), or the one whose head was clicked in the Library.
+pub fn leave_shown(s: &Session) -> bool {
+    use crate::app::{Filter, Scope, Tab};
+    let Some(key) = super::leave_disk::leaving(s) else {
+        return false;
+    };
+    if matches!(s.tab, Tab::Library | Tab::Calendar) {
+        return s.org_card.as_deref() == Some(key);
+    }
+    match (&s.scope, &s.filter) {
+        (_, Filter::Space(sp)) => super::leave_disk::holds(s, *sp),
+        (Scope::Org(k), _) => k == key,
+        (_, Filter::Org(h)) => *h == crate::app::org_hash(key),
+        _ => false,
+    }
+}
+
 /// Mockups 36h, 42g, 42h (D-98): what the organization asks, in the place of its items, under
 /// its logo.
 pub fn pin_card(o: &OrgSession, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
@@ -6601,7 +6621,16 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                             copy: Some("c1".into()),
                             ..Default::default()
                         },
-                    ],
+                    ]
+                    .into_iter()
+                    // 21/12/2026: more than five, the rest behind "Show N more".
+                    .chain((1..8).map(|d| cleis_core::org::BackupFile {
+                        name: format!("server-202612{:02}-220500.db", 18 - d),
+                        at: now - d * 86_400 - 3600,
+                        bytes: 24_400_000 - d as u64 * 100_000,
+                        ..Default::default()
+                    }))
+                    .collect(),
                     copies: vec![
                         copy("c1", "smb", "\\\\192.168.5.20\\Backups\\Cleis", 24),
                         copy("c2", "webdav", "http://192.168.5.21:5005/Cleis", 24),
@@ -6689,6 +6718,25 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                     s.settings_page = "Server";
                 }
                 s.tab = crate::app::Tab::Settings;
+            }
+        }
+        // 21/12/2026: the organization moving its data to its server, its card in its place.
+        "leave-disk" | "leave-disk-personal" => {
+            if let Some(s) = app.session()
+                && let Some(o) = s.org.as_ref()
+            {
+                let key = o.m.key();
+                s.leave_disk = Some(super::leave_disk::LeaveDisk {
+                    org: key.clone(),
+                    name: o.m.name.clone(),
+                    on_disk: 1284,
+                    sent: 12,
+                    step: super::leave_disk::Step::Sending,
+                    closed: false,
+                });
+                if m == "leave-disk" {
+                    s.scope = crate::app::Scope::Org(key);
+                }
             }
         }
         // Mockup 90: Settings › Server while the members follow the move.

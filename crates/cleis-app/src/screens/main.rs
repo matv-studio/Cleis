@@ -629,9 +629,6 @@ pub fn render(
         .when_some(super::ics_import::dialog(s, &t, cx), |d, dlg| {
             d.child(crate::ui::dialog_in("dlg-ics", dlg))
         })
-        .when_some(super::leave_disk::dialog(s, &t, cx), |d, dlg| {
-            d.child(crate::ui::dialog_in("dlg-leave-disk", dlg))
-        })
         // Lot 70: Billing's dialogs (payment, sending, bank details…), from any tab.
         .when_some(super::billing::dialog(s, &t, cx), |d, dlg| d.child(dlg))
         .when_some(super::ctx::outside(s, cx), |d, m| d.child(m))
@@ -2842,6 +2839,11 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                     // Mockup 63b: My vault locked shows its card the same way.
                     if s.vault_card_shown() {
                         return d.child(super::parts::card(s, "My vault", t, window, cx));
+                    }
+                    // 21/12/2026: an organization moving its data to its server shows that
+                    // card in its place, like its lock card.
+                    if super::org::leave_shown(s) {
+                        return d.child(super::leave_disk::card(s, t, cx));
                     }
                     match super::org::pin_shown(s) {
                         Some(o) => d.child(super::org::pin_card(o, t, window, cx)),
