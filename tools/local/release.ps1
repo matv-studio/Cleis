@@ -5,9 +5,10 @@
 #   named in Cargo.toml (tools/seamline.py), published first; Cleis no longer builds them.
 # Usage: release.ps1 -Version vX.Y.Z [-Tests] [-NoDraft] [-Mac imac-wifi]
 #   -Tests: run the Windows and Mac tests first (check.ps1); -NoDraft: build only;
-#   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
+#   -Mac: the build Mac's host in ~/.ssh/config (`mac-build`: the Mac mini, since 21/12/2026;
+#   `imac` / `imac-wifi`: the former iMac).
 # Output: C:\MATV_LOCAL\_Interne\Cleis\ci\versions\<version>\dist\ (tools/local/tidy.ps1)
-param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests, [string] $Mac = 'imac')
+param([Parameter(Mandatory)] [string] $Version, [switch] $NoDraft, [switch] $Tests, [string] $Mac = 'mac-build')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

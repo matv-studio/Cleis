@@ -4,8 +4,9 @@
 # cleis-mobile's tests/e2e.rs since 15/12/2026), which have never had
 # a macOS baseline and fail over SSH (keychain locked, typed password refused: D-188, open item).
 # Usage: check.ps1 -Sha <commit> [-Mac imac-wifi]     Logs: C:\MATV_LOCAL\_Interne\Cleis\ci\checks\<short sha>\
-#   -Mac: the iMac's host in ~/.ssh/config (`imac`: the direct cable; `imac-wifi`: its Wi-Fi).
-param([Parameter(Mandatory)] [string] $Sha, [string] $Mac = 'imac')
+#   -Mac: the build Mac's host in ~/.ssh/config (`mac-build`: the Mac mini, since 21/12/2026;
+#   `imac` / `imac-wifi`: the former iMac).
+param([Parameter(Mandatory)] [string] $Sha, [string] $Mac = 'mac-build')
 # Native tools (ssh, scp, wsl, gh) are judged by their exit codes, not by what they write on stderr.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
