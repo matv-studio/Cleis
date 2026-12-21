@@ -4451,3 +4451,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     mis à la corbeille efface sa copie dans la boîte) ; le second « Uncategorized » à supprimer
     à la main ; tant qu'un ordinateur garde une version d'avant, la boucle des couleurs peut
     reprendre entre deux d'entre eux ; limite de débit côté serveur (Seamline) non faite.
+
+- **D-307 (21/12/2026) — Les calendriers de compte fusionnés réglage par réglage entre
+  ordinateurs.**
+  - Constat (16:58) : la case Tasks d'un compte se redécoche après un redémarrage ou une mise à
+    jour, malgré le correctif du 17/12 (heure de lecture et erreur sorties de la date).
+  - Cause : `calendar.outside` était un seul réglage, daté en bloc ; le dernier ordinateur qui
+    touchait n'importe quoi d'un calendrier (nom relu, couleur, montré) rendait toute sa liste,
+    sa vieille valeur de Tasks comprise.
+  - Décidé : chaque réglage de chaque calendrier a sa date (`calendar.outside/<clé>/<champ>`,
+    `Preferences::stamp_from`) ; la fusion (`merged_outside`) prend chaque réglage du côté qui
+    l'a changé en dernier, l'heure de lecture et l'erreur de cet ordinateur ; un calendrier
+    retiré d'un côté (`…/<clé>/-`) part s'il n'a pas changé depuis de l'autre. Une copie datée
+    à l'ancienne garde la date de la liste pour ce qui n'a pas changé. Essai
+    `account_calendars_merge_setting_by_setting`.
+  - En suspens : un ordinateur resté sur une version d'avant peut encore rendre sa liste
+    entière ; la case est à recocher une fois après la mise à jour.

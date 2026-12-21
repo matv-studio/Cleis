@@ -676,7 +676,69 @@ impl Preferences {
                 stamps.insert(k.clone(), now);
             }
         }
+        // 21/12/2026: each account calendar's settings dated one by one (the Tasks switch came
+        // back off when another computer changed anything else in the list, its whole list
+        // winning).
+        let (old, new) = (outside_of(&a), outside_of(&b));
+        // A copy dated before 21/12/2026: what did not change keeps the list's date.
+        let fine = before.has_outside_stamps();
+        let base = before.stamp_of(OUTSIDE);
+        for (key, cal) in &new {
+            let was = old.iter().find(|(k, _)| k == key).map(|(_, c)| c);
+            let names: std::collections::BTreeSet<&String> = cal
+                .keys()
+                .chain(was.into_iter().flat_map(|c| c.keys()))
+                .collect();
+            for f in names {
+                if OUTSIDE_LOCAL.contains(&f.as_str()) {
+                    continue;
+                }
+                let k = format!("{OUTSIDE}/{key}/{f}");
+                if was.and_then(|c| c.get(f)) != cal.get(f) {
+                    stamps.insert(k, now);
+                } else if !fine && was.is_some() {
+                    stamps.entry(k).or_insert(base);
+                }
+            }
+        }
+        for (key, _) in &old {
+            if !new.iter().any(|(k, _)| k == key) {
+                stamps.insert(format!("{OUTSIDE}/{key}/-"), now);
+            }
+        }
         self.stamps = stamps;
+    }
+
+    /// When a setting of an account calendar was last changed: its own stamp, else that of
+    /// the list (stamps written before 21/12/2026).
+    fn outside_stamp(&self, key: &str, field: &str) -> i64 {
+        match self.stamps.get(&format!("{OUTSIDE}/{key}/{field}")) {
+            Some(t) => *t,
+            // Never set since the calendar was dated one setting at a time.
+            None if self.has_outside_stamps() => i64::MIN,
+            None => self.stamp_of(OUTSIDE),
+        }
+    }
+
+    fn has_outside_stamps(&self) -> bool {
+        let p = format!("{OUTSIDE}/");
+        self.stamps.keys().any(|k| k.starts_with(&p))
+    }
+
+    /// When an account calendar was taken away here (`i64::MIN`: never, as far as these
+    /// stamps say; a copy without any calendar stamp dates it by its list).
+    fn outside_gone(&self, key: &str) -> i64 {
+        match self.stamps.get(&format!("{OUTSIDE}/{key}/-")) {
+            Some(t) => *t,
+            None if self
+                .stamps
+                .keys()
+                .any(|k| k.starts_with(&format!("{OUTSIDE}/"))) =>
+            {
+                i64::MIN
+            }
+            None => self.stamp_of(OUTSIDE),
+        }
     }
 
     /// When a setting was last changed: its own stamp, or that of the group it belongs to
@@ -701,6 +763,14 @@ impl Preferences {
             if sm > st {
                 out.insert(k.clone(), v);
                 stamps.insert(k, sm);
+            }
+        }
+        // 21/12/2026: the account calendars merged one by one, setting by setting.
+        out.insert(OUTSIDE.into(), merged_outside(mine, theirs));
+        for (k, t) in &mine.stamps {
+            if k.starts_with(&format!("{OUTSIDE}/")) {
+                let e = stamps.entry(k.clone()).or_insert(*t);
+                *e = (*e).max(*t);
             }
         }
         let mut p: Preferences = serde_json::from_value(serde_json::Value::Object(nest(out)))
@@ -803,6 +873,77 @@ const GROUPS: &[&str] = &[
 /// read, and its error, are this computer's own news, not a choice. Rewritten at every read
 /// (every few minutes), they dated the whole list of calendars, so the computer that read last
 /// took back the others' choices (an account's Tasks switched on elsewhere came back off).
+const OUTSIDE: &str = "calendar.outside";
+/// What each computer writes of an account calendar for itself (when read, the error).
+const OUTSIDE_LOCAL: &[&str] = &["read", "error"];
+
+/// The account calendars of a set of settings (`fields`), each by its key.
+fn outside_of(
+    f: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<(String, serde_json::Map<String, serde_json::Value>)> {
+    match f.get(OUTSIDE) {
+        Some(serde_json::Value::Array(list)) => list
+            .iter()
+            .filter_map(|c| match c {
+                serde_json::Value::Object(o) => {
+                    Some((o.get("key")?.as_str()?.to_owned(), o.clone()))
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// Both lists of account calendars: a calendar on both sides takes each setting from the side
+/// that changed it last (`theirs` on a tie), its read time and error from this computer; a
+/// calendar on one side only stays unless the other took it away after its last change.
+fn merged_outside(mine: &Preferences, theirs: &Preferences) -> serde_json::Value {
+    let (m, t) = (outside_of(&fields(mine)), outside_of(&fields(theirs)));
+    let last = |p: &Preferences, key: &str, c: &serde_json::Map<String, serde_json::Value>| {
+        c.keys()
+            .map(|f| p.outside_stamp(key, f))
+            .max()
+            .unwrap_or(i64::MIN)
+    };
+    let mut out = vec![];
+    for (key, tc) in &t {
+        match m.iter().find(|(k, _)| k == key) {
+            Some((_, mc)) => {
+                let mut c = tc.clone();
+                let names: std::collections::BTreeSet<&String> =
+                    mc.keys().chain(tc.keys()).collect();
+                for f in names {
+                    let take = if OUTSIDE_LOCAL.contains(&f.as_str()) {
+                        true
+                    } else {
+                        mine.outside_stamp(key, f) > theirs.outside_stamp(key, f)
+                    };
+                    if take {
+                        match mc.get(f) {
+                            Some(v) => c.insert(f.clone(), v.clone()),
+                            // Left out when false or empty: mine is the default.
+                            None => c.remove(f),
+                        };
+                    }
+                }
+                out.push(serde_json::Value::Object(c));
+            }
+            None => {
+                if last(theirs, key, tc) > mine.outside_gone(key) {
+                    out.push(serde_json::Value::Object(tc.clone()));
+                }
+            }
+        }
+    }
+    for (key, mc) in &m {
+        if !t.iter().any(|(k, _)| k == key) && last(mine, key, mc) > theirs.outside_gone(key) {
+            out.push(serde_json::Value::Object(mc.clone()));
+        }
+    }
+    serde_json::Value::Array(out)
+}
+
 fn stamp_view(k: &str, v: &serde_json::Value) -> serde_json::Value {
     let mut v = v.clone();
     if k == "calendar.outside"
@@ -1157,6 +1298,57 @@ mod tests {
             300,
             "a choice dates the list"
         );
+    }
+
+    /// 21/12/2026 (Tasks back off after a restart): one computer turns Tasks on, another later
+    /// changes something else of the same calendar (its colour, shown): both kept, whatever
+    /// the order; a calendar added on one side and one taken away on the other follow.
+    #[test]
+    fn account_calendars_merge_setting_by_setting() {
+        let cal = |key: &str| -> crate::outside::OutsideCal {
+            serde_json::from_value(serde_json::json!({
+                "key": key,
+                "source": {"from": "link", "url": "https://example-studio.com/a.ics"},
+                "name": "Calendar",
+                "colour": "blue",
+                "used": true,
+                "every": 5
+            }))
+            .unwrap()
+        };
+        let mut base = Preferences::default();
+        base.calendar.outside = vec![cal("ms:a:1"), cal("ms:a:2")];
+        base.stamps.insert("calendar.outside".into(), 50);
+        let mut a = base.clone();
+        a.calendar.outside[0].tasks = true;
+        a.calendar.outside[0].mine = true;
+        a.calendar.outside.push(cal("ms:a:3"));
+        a.stamp_from(&base, 100);
+        let mut b = base.clone();
+        b.calendar.outside[0].shown = true;
+        b.calendar.outside[0].name = "Calendrier".into();
+        b.calendar.outside.remove(1);
+        b.stamp_from(&base, 200);
+        for m in [Preferences::merged(&a, &b), Preferences::merged(&b, &a)] {
+            let keys: Vec<_> = m.calendar.outside.iter().map(|c| c.key.as_str()).collect();
+            assert_eq!(keys.len(), 2, "{keys:?}");
+            assert!(keys.contains(&"ms:a:1") && keys.contains(&"ms:a:3"));
+            let c = m
+                .calendar
+                .outside
+                .iter()
+                .find(|c| c.key == "ms:a:1")
+                .unwrap();
+            assert!(c.tasks && c.mine, "Tasks kept");
+            assert!(c.shown && c.name == "Calendrier", "the other's change kept");
+        }
+        // Tasks turned off later on the second computer: off everywhere.
+        let mut m = Preferences::merged(&b, &a);
+        let before = m.clone();
+        m.calendar.outside.iter_mut().for_each(|c| c.tasks = false);
+        m.stamp_from(&before, 300);
+        let back = Preferences::merged(&a, &m);
+        assert!(back.calendar.outside.iter().all(|c| !c.tasks));
     }
 
     /// Mockup 78n: the Vault's swipe actions changed on the phone, the Contacts' on the tablet:
