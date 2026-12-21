@@ -371,6 +371,12 @@ pub fn sections(s: &Session) -> Vec<(SpaceId, String)> {
             v.push((cal, name));
         }
     }
+    // Mockup 98 (D-305): the organizations' Stack spaces, each its section.
+    for sp in &s.stack_spaces {
+        if !v.iter().any(|x| x.0 == sp.id) {
+            v.push((sp.id, sp.name.clone()));
+        }
+    }
     let home = s.vault.home_space();
     v.push((home, tr("Private").into()));
     let mut extra: Vec<SpaceId> = s

@@ -256,6 +256,10 @@ for theme in ${THEMES:-dark}; do
   shot "logs-picked-$theme" --demo --unlocked --menu logs-picked --theme $theme
   shot "logs-server-$theme" --demo --unlocked --menu logs-server --theme $theme
   shot "logs-toast-$theme" --demo --unlocked --menu logs-toast --theme $theme
+  # Mockup 98 (D-305): spaces by kind, Add member, People reserved.
+  shot "spaces98-$theme" --demo --unlocked --tab settings --page members --menu spaces-others --theme $theme
+  shot "space-add-$theme" --demo --unlocked --tab settings --page members --menu space-add --theme $theme
+  shot "people-reserved-$theme" --demo --unlocked --tab settings --page members --menu people-reserved --theme $theme
   # Mockup 93 (D-300): data moved on the same machine, copies on the local network.
   shot "storage93-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-93 --theme $theme
   shot "storage93-moving-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-moving --theme $theme

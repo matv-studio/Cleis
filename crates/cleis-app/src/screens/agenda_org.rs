@@ -46,8 +46,11 @@ pub fn take_calendars(s: &mut Session) {
         // D-251: nor another app's (Reelin).
         .filter(|sp| !sp.admin && sp.app.is_none())
         .partition(|sp| sp.calendar);
+    // Mockup 98 (D-305): the Stack spaces neither.
+    let (stack, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|sp| sp.library);
     s.spaces = rest;
     s.agenda.spaces = cal;
+    s.stack_spaces = stack;
     // Lot 70 (D-245): the Billing space is never in the Vault either.
     crate::billing::take_spaces(s);
 }

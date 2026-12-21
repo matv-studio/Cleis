@@ -4404,3 +4404,21 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (`Scrolls::activity`), la recherche ne relit les événements que si quelque chose est tapé.
   - En suspens : les journaux d'une organisation sans serveur (dossier partagé) n'ont pas
     d'onglet Server.
+- **D-305 (21/12/2026, maquette 98 validée, « Spaces » retiré de l'invitation) — Espaces non
+  réservés à tout le monde ; espaces par sorte.**
+  - Constat (13:50) : Stéphane, admin revenu après la purge, ne voyait aucun contact de
+    l'organisation. Cause : `give_everyones` sautait les admins (« All » supposé), or les
+    espaces sont de bout en bout : un admin n'a la clé d'un espace que s'il en est membre. Deux
+    « Uncategorized » étaient nés de là (un admin sans le premier en a fait un second).
+  - Acté (demande de 14:06) : tout espace non réservé est à tous les membres, admins compris
+    (Vault, Contacts, Stack, Calendar ; pas l'espace des admins, Billing ni ceux d'une autre
+    appli) : `screens::org::everyones`, donnés par l'appli d'un admin (`give_everyones`).
+    L'invitation n'a plus de choix d'espaces ; un espace réservé se donne après l'adhésion (son
+    propriétaire, depuis Spaces › Add member ou People › + Reserved).
+  - Spaces par sorte (`SpaceKindUi`, `space_kind`) avec leur New ; espaces réservés des autres
+    à part, repliés (`others_reserved`, Join seulement sans propriétaire, D-207).
+  - Espaces Stack : `SpaceInfo::library` (ajout, `serde(default)`), sortis de `s.spaces` par
+    `take_calendars` vers `Session::stack_spaces`, chacun une section de la Stack.
+  - En suspens : le second « Uncategorized » vide reste à supprimer à la main ; un membre retiré
+    d'un espace non réservé y est remis à la synchro suivante d'un admin (voulu).
+

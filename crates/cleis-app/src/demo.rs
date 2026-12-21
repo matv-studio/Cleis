@@ -1252,9 +1252,15 @@ pub fn org(s: &mut crate::app::Session) {
         ),
     ];
     let mut members = members;
-    // The calendar is everyone's (D-149).
+    // The calendar is everyone's (D-149); D-305: every space not reserved too.
+    let open: Vec<SpaceId> = spaces.iter().filter(|x| !x.2).map(|x| x.0).collect();
     for m in &mut members {
         m.spaces.extend(calendars.iter().copied());
+        for sp in &open {
+            if !m.spaces.contains(sp) {
+                m.spaces.push(*sp);
+            }
+        }
     }
     // Mockup 46f: Hugo copies the Design passwords without seeing them.
     members[1].limits.insert(
@@ -1265,7 +1271,7 @@ pub fn org(s: &mut crate::app::Session) {
         },
     );
     let lea = members[0].id;
-    let space_views = spaces
+    let mut space_views: Vec<SpaceView> = spaces
         .iter()
         .map(|(id, _, e2e)| SpaceView {
             id: *id,
@@ -1292,6 +1298,71 @@ pub fn org(s: &mut crate::app::Session) {
             escrow: None,
         })
         .collect();
+    // Mockup 98 (D-305): the contacts folders, the calendar, a Stack space (everyone's) and two
+    // reserved spaces of others, apart.
+    let everyone: Vec<MemberId> = members.iter().map(|m| m.id).collect();
+    let view =
+        |id: SpaceId, reserved: bool, owner: Option<MemberId>, who: Vec<MemberId>, items: u32| {
+            SpaceView {
+                id,
+                sealed: vec![],
+                mode: SpaceMode::EndToEnd,
+                key_gen: 1,
+                wrapped: None,
+                org_wrapped: None,
+                recovery_wrapped: None,
+                reserved,
+                members: who,
+                items,
+                needs_rekey: false,
+                owner,
+                escrowed: reserved,
+                escrow: None,
+            }
+        };
+    let mut extra_names: Vec<(SpaceId, String)> = vec![];
+    for x in s
+        .spaces
+        .iter()
+        .filter(|x| x.kind == SpaceKind::Organization && x.for_contacts)
+    {
+        let n = s.contacts.iter().filter(|c| c.space == x.id).count() as u32;
+        space_views.push(view(x.id, false, None, everyone.clone(), n));
+    }
+    for x in &s.agenda.spaces {
+        space_views.push(view(x.id, false, None, everyone.clone(), 277));
+    }
+    let stack = SpaceId::new();
+    s.stack_spaces.push(cleis_store::SpaceInfo {
+        id: stack,
+        name: "Projects".into(),
+        kind: SpaceKind::Organization,
+        mode: EncryptionMode::EndToEnd,
+        for_contacts: false,
+        unfiled: false,
+        icon: None,
+        calendar: false,
+        admin: false,
+        billing: false,
+        app: None,
+        library: true,
+    });
+    extra_names.push((stack, "Projects".into()));
+    // Tom has not received it yet: Everyone shows 4/5.
+    space_views.push(view(stack, false, None, everyone[..4].to_vec(), 128));
+    for m in &mut members {
+        if m.id != everyone[4] {
+            m.spaces.push(stack);
+        }
+    }
+    let ines = members[2].id;
+    let personal = SpaceId::new();
+    space_views.push(view(personal, true, Some(ines), vec![ines], 9));
+    members[2].spaces.push(personal);
+    extra_names.push((personal, "Personal".into()));
+    let archive = SpaceId::new();
+    space_views.push(view(archive, true, None, vec![], 86));
+    extra_names.push((archive, "Archive 2024".into()));
     let policy = Policy {
         code_required: true,
         detail: LogDetail::Everything,
@@ -1508,6 +1579,7 @@ pub fn org(s: &mut crate::app::Session) {
                 .filter(|x| x.kind == SpaceKind::Organization && x.for_contacts)
                 .map(|x| (x.id, x.name.clone())),
         )
+        .chain(extra_names)
         .collect();
     let ui = crate::screens::org::OrgUi {
         devices: Some(vec![

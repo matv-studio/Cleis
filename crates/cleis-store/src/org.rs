@@ -602,6 +602,7 @@ mod tests {
             admin: false,
             billing: false,
             app: None,
+            library: false,
         };
         let (sealed, _, key) = a.create_org_space("org1", info.clone()).unwrap();
         let w = super::wrap_for(&key, info.id, &b.account_public()).unwrap();
@@ -645,6 +646,7 @@ mod tests {
             admin: false,
             billing: false,
             app: None,
+            library: false,
         }
     }
 
@@ -757,6 +759,7 @@ mod tests {
             admin: false,
             billing: false,
             app: None,
+            library: false,
         };
         a.create_org_space("org1", info.clone()).unwrap();
         let e = Entry::new(info.id, "Figma");
@@ -790,6 +793,7 @@ mod tests {
             admin: false,
             billing: false,
             app: None,
+            library: false,
         };
         let (sealed, _, key) = a.create_org_space("org1", info.clone()).unwrap();
         assert!(a.is_org_space(info.id).unwrap());

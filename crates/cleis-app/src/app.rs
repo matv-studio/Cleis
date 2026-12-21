@@ -320,6 +320,9 @@ pub struct Session {
     pub job: Option<crate::screens::job::Job>,
     /// Mockup 91 (8), S-13: an organization leaving this computer's vault file.
     pub leave_disk: Option<crate::screens::leave_disk::LeaveDisk>,
+    /// Mockup 98 (D-305): the organizations' Stack spaces, taken out of `spaces` (never in the
+    /// Vault), sections of the Library.
+    pub stack_spaces: Vec<cleis_store::SpaceInfo>,
     /// Mockup 97: this computer's log, and Settings › Logs.
     pub client_log: crate::client_log::ClientLog,
     pub logs: crate::screens::logs::LogsUi,
@@ -2043,6 +2046,7 @@ impl CleisApp {
             toast: None,
             job: None,
             leave_disk: None,
+            stack_spaces: vec![],
             client_log: crate::client_log::ClientLog::open(
                 (!self.demo && !self.no_shortcuts)
                     .then(crate::folders::local_dir)

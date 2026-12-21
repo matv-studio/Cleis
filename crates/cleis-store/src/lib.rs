@@ -131,6 +131,10 @@ pub struct SpaceInfo {
     /// Cleis lists it nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// Mockup 98 (D-305): a Stack space of the organization (pages of the Library, never listed
+    /// in the Vault); everyone's unless reserved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library: bool,
 }
 
 #[derive(Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
@@ -564,6 +568,7 @@ impl Vault {
             admin: false,
             billing: false,
             app: None,
+            library: false,
         };
         let wrapped = wrap_key(&self.account.public(), &key, id.0.as_bytes())?;
         let sealed = seal(

@@ -247,8 +247,8 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        // General is ticked by default (mockup 58a).
-        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
+        // D-305 (mockup 98a): no choice of spaces; every space not reserved is given.
+        assert!(w.try_find(format!("inv-sp-{general}")).is_none());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -356,6 +356,8 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
         w.click("tab-Settings", cx)
     });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
+    // Mockup 98d: + Reserved shows on the member's row under the pointer.
+    act(cx, lh, |w, cx| w.hover(format!("member-{hugo_member}"), cx));
     act(cx, lh, |w, cx| w.click(format!("spaces-{hugo_member}"), cx));
     act(cx, lh, |w, cx| {
         w.click(format!("msp-{hugo_member}-{acc}"), cx)
@@ -583,7 +585,7 @@ fn organization_admin_and_member(cx: &mut TestAppContext) {
             "renamed for everyone"
         )
     });
-    act(cx, lh, |w, cx| w.click("spaces-new", cx));
+    act(cx, lh, |w, cx| w.click("spaces-new-vault", cx));
     act(cx, lh, |w, cx| {
         w.click("space-name", cx);
         w.input("Temp", cx);
@@ -876,8 +878,8 @@ fn refused_changes_and_moves(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        // General is ticked by default (mockup 58a).
-        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
+        // D-305 (mockup 98a): no choice of spaces; every space not reserved is given.
+        assert!(w.try_find(format!("inv-sp-{general}")).is_none());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -1195,8 +1197,8 @@ fn organization_pin(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        // General is ticked by default (mockup 58a).
-        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
+        // D-305 (mockup 98a): no choice of spaces; every space not reserved is given.
+        assert!(w.try_find(format!("inv-sp-{general}")).is_none());
         w.click("inv-send", cx);
     });
     let hugo_code = session(cx, &lea, |s| {
@@ -1619,8 +1621,8 @@ fn organization_in_shared_folder(cx: &mut TestAppContext) {
         w.input("hugo@example-studio.com", cx);
         w.click("inv-name", cx);
         w.input("Hugo Bernard", cx);
-        // General is ticked by default (mockup 58a).
-        assert!(w.try_find(format!("inv-sp-{general}")).is_some());
+        // D-305 (mockup 98a): no choice of spaces; every space not reserved is given.
+        assert!(w.try_find(format!("inv-sp-{general}")).is_none());
         w.click("inv-send", cx);
     });
     let code = session(cx, &lea, |s| {
@@ -2386,6 +2388,136 @@ fn contact_field_travels_to_a_member(cx: &mut TestAppContext) {
     });
 }
 
+/// D-305 (mockup 98): every space not reserved is every member's, admins included (an admin
+/// left out of a contacts folder saw no contacts); Spaces cut by kind; a reserved space of
+/// another stays apart.
+#[gpui_kit::test]
+fn every_space_not_reserved_reaches_admins(cx: &mut TestAppContext) {
+    use cleis_core::org::{MemberChange, SUPER_ADMIN};
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    // Hugo made an admin, then spaces made afterwards: a contacts folder, a Vault space, a
+    // Stack space, and Lea's reserved one.
+    let hugo_id = session(cx, &hugo, |s| s.org.as_ref().unwrap().m.member);
+    lea.update(cx, |a, cx| {
+        a.org_member(
+            MemberChange {
+                member: hugo_id,
+                role: Some(SUPER_ADMIN.into()),
+                ..Default::default()
+            },
+            cx,
+        );
+        a.org_new_contacts_space("Suppliers".into(), false, cx);
+        a.org_new_space(
+            "Tools".into(),
+            cleis_core::org::SpaceMode::EndToEnd,
+            false,
+            cx,
+        );
+        a.org_new_library_space("Projects".into(), false, cx);
+        a.org_new_space(
+            "Mine".into(),
+            cleis_core::org::SpaceMode::EndToEnd,
+            true,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    for _ in 0..3 {
+        sync(cx, &lea);
+        sync(cx, &hugo);
+    }
+    session(cx, &hugo, |s| {
+        assert!(
+            s.spaces
+                .iter()
+                .any(|x| x.name == "Suppliers" && x.for_contacts),
+            "the contacts folder reached the admin"
+        );
+        assert!(s.spaces.iter().any(|x| x.name == "Tools"));
+        assert!(
+            s.stack_spaces.iter().any(|x| x.name == "Projects"),
+            "a Stack space, never in the Vault"
+        );
+        assert!(s.spaces.iter().all(|x| x.name != "Projects"));
+        assert!(
+            s.spaces.iter().all(|x| x.name != "Mine"),
+            "reserved: not given"
+        );
+        let sections = cleis_app::screens::library::sections(s);
+        assert!(
+            sections.iter().any(|(_, n)| n == "Projects"),
+            "a section of the Library"
+        );
+    });
+    // Lea's Spaces: one table cut by kind.
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    for k in ["vault", "contacts", "stack"] {
+        assert!(window_has(cx, lh, &format!("space-kind-{k}")), "{k}");
+    }
+    // Hugo's: Lea's reserved space apart, folded; Join greyed (it has an owner).
+    act(cx, hh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    act(cx, hh, |w, cx| w.click("set-Members", cx));
+    reveal(cx, hh, "spaces-others");
+    act(cx, hh, |w, cx| w.click("spaces-others", cx));
+    let mine = session(cx, &lea, |s| {
+        s.spaces.iter().find(|x| x.name == "Mine").unwrap().id
+    });
+    // Its rows below the fold of the page.
+    act(cx, hh, |w, cx| {
+        w.scroll(
+            "settings-body",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-3000.))),
+            cx,
+        )
+    });
+    assert!(window_has(cx, hh, &format!("others-row-{mine}")));
+    act(cx, hh, |w, cx| w.click(format!("join-{mine}"), cx));
+    cx.run_until_parked();
+    session(cx, &hugo, |s| {
+        let st = s.org.as_ref().unwrap().state.as_ref().unwrap();
+        let sv = st.spaces.iter().find(|x| x.id == mine).unwrap();
+        assert!(
+            !sv.members.contains(&st.me.id),
+            "only its owner adds members"
+        );
+    });
+}
+
 /// The server folder of "this computer" is one for the whole process (`host::use_dir`): the
 /// tests that set it run one at a time (02/12/2026: they raced on the user's PC).
 static HOST_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -2911,16 +3043,10 @@ fn member_adds_another_computer(cx: &mut TestAppContext) {
     });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
     act(cx, lh, |w, cx| w.click("invite", cx));
+    // D-305: every space not reserved goes with the invitation.
     assert!(session(cx, &lea, |s| {
-        s.org
-            .as_ref()
-            .unwrap()
-            .ui
-            .invite
-            .as_ref()
-            .unwrap()
-            .spaces
-            .contains(&design)
+        let o = s.org.as_ref().unwrap();
+        cleis_app::screens::org::everyones(s, o, o.state.as_ref().unwrap()).contains(&design)
     }));
     act(cx, lh, |w, cx| {
         w.click("inv-email", cx);

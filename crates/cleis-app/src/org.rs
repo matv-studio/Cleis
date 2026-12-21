@@ -2767,11 +2767,9 @@ impl CleisApp {
         }
         let all = crate::screens::org::everyones(s, o, st);
         let mut changes = vec![];
-        for m in st
-            .members
-            .iter()
-            .filter(|m| !m.revoked && !is_admin_role(&m.role))
-        {
+        // D-305: admins too (an end-to-end space opens only with its key: an admin left out of
+        // a contacts folder saw no contacts).
+        for m in st.members.iter().filter(|m| !m.revoked) {
             let missing: Vec<SpaceId> = all
                 .iter()
                 .copied()
@@ -3252,7 +3250,26 @@ impl CleisApp {
             false,
             (for_contacts, false, false),
             false,
-            (true, false, false),
+            (true, false, false, false),
+            cx,
+        )
+    }
+
+    /// Mockup 98 (D-305): a Stack space of the organization shown (pages of the Library),
+    /// everyone's unless reserved.
+    pub fn org_new_library_space(
+        &mut self,
+        name: String,
+        reserved: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<SpaceId> {
+        self.org_create_space_for(
+            name,
+            SpaceMode::EndToEnd,
+            reserved,
+            (false, false, false),
+            false,
+            (false, false, false, true),
             cx,
         )
     }
@@ -3266,7 +3283,7 @@ impl CleisApp {
             false,
             (false, false, false),
             false,
-            (false, false, true),
+            (false, false, true, false),
             cx,
         )
     }
@@ -3280,7 +3297,7 @@ impl CleisApp {
             false,
             (false, false, false),
             false,
-            (false, true, false),
+            (false, true, false, false),
             cx,
         )
     }
@@ -3358,7 +3375,15 @@ impl CleisApp {
         show: bool,
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
-        self.org_create_space_for(name, mode, reserved, kind, show, (false, false, false), cx)
+        self.org_create_space_for(
+            name,
+            mode,
+            reserved,
+            kind,
+            show,
+            (false, false, false, false),
+            cx,
+        )
     }
 
     /// `all`: the key wrapped for every member right away; `admin`: the admins' space.
@@ -3370,7 +3395,7 @@ impl CleisApp {
         reserved: bool,
         (for_contacts, unfiled, calendar): (bool, bool, bool),
         show: bool,
-        (all, admin, billing): (bool, bool, bool),
+        (all, admin, billing, library): (bool, bool, bool, bool),
         cx: &mut Context<Self>,
     ) -> Option<SpaceId> {
         // A reserved space is end-to-end (D-61).
@@ -3393,12 +3418,14 @@ impl CleisApp {
             admin,
             billing,
             app: None,
+            library,
         };
         // "Uncategorized" and the calendar are everyone's: the key wrapped for each member
         // right away.
         // 10/12/2026: every contacts folder too (not a reserved one).
+        // D-305 (mockup 98): every space that is not reserved (but the admins' and Billing).
         let everyone: Vec<(MemberId, [u8; 32])> =
-            if unfiled || calendar || all || (for_contacts && !reserved) {
+            if all || (!reserved && !admin && !billing) || unfiled || calendar {
                 st.members
                     .iter()
                     .filter(|m| !m.revoked && m.id != st.me.id)

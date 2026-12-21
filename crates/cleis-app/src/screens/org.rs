@@ -67,6 +67,73 @@ pub struct SpaceForm {
     pub name: Entity<InputState>,
     pub mode: SpaceMode,
     pub reserved: bool,
+    /// Mockup 98b: the kind its section's New makes.
+    pub kind: SpaceKindUi,
+}
+
+/// The kinds of spaces of Settings › People › Spaces (mockup 98b, D-305).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceKindUi {
+    Vault,
+    Contacts,
+    Stack,
+    Calendar,
+    /// A space this vault cannot open (no key yet) or another app's.
+    Other,
+}
+
+impl SpaceKindUi {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vault => "Vault",
+            Self::Contacts => "Contacts",
+            Self::Stack => "Stack",
+            Self::Calendar => "Calendar",
+            Self::Other => "Other",
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Vault => "key",
+            Self::Contacts => "user",
+            Self::Stack => "folder",
+            Self::Calendar => "calendar",
+            Self::Other => "folder",
+        }
+    }
+    fn id(self) -> &'static str {
+        match self {
+            Self::Vault => "vault",
+            Self::Contacts => "contacts",
+            Self::Stack => "stack",
+            Self::Calendar => "calendar",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// The kind of an organization space, from what this vault knows of it (D-305).
+pub fn space_kind(s: &Session, id: SpaceId) -> SpaceKindUi {
+    if s.agenda.spaces.iter().any(|x| x.id == id) {
+        SpaceKindUi::Calendar
+    } else if s.stack_spaces.iter().any(|x| x.id == id) {
+        SpaceKindUi::Stack
+    } else if let Some(x) = s.spaces.iter().find(|x| x.id == id) {
+        if x.for_contacts {
+            SpaceKindUi::Contacts
+        } else {
+            SpaceKindUi::Vault
+        }
+    } else if crate::billing::known_space(s) == Some(id) {
+        SpaceKindUi::Vault
+    } else {
+        SpaceKindUi::Other
+    }
+}
+
+/// A reserved space this admin neither owns nor belongs to (mockup 98b: apart, below).
+pub fn others_reserved(st: &State, sv: &SpaceView) -> bool {
+    sv.reserved && sv.owner != Some(st.me.id) && !sv.members.contains(&st.me.id)
 }
 
 pub struct RoleForm {
@@ -368,6 +435,10 @@ pub struct OrgUi {
     pub delete_space: Option<SpaceId>,
     /// Spaces: the space unfolded, its members' rights shown (mockup 46f).
     pub space_open: Option<SpaceId>,
+    /// Mockup 98b: the reserved spaces of others unfolded (folded by default).
+    pub others_open: bool,
+    /// Mockup 98c: Add member of a reserved space, its search box.
+    pub space_add: Option<(SpaceId, Entity<InputState>)>,
     /// Server hosted on this computer: running, and the addresses members can reach.
     pub host: Option<(bool, Vec<String>)>,
     pub host_busy: bool,
@@ -624,41 +695,23 @@ pub(crate) fn select(
         .when(open, |d| d.child(deferred(crate::ui::drop_in(m))))
 }
 
-/// The spaces an invitation can give (mockup 58a): the organization's calendar and its
-/// "Uncategorized" contacts go to everyone and are not listed. `(id, name, reserved)`.
-/// The spaces every member holds, never listed in a member's spaces: the calendar and the
-/// contacts' folders (10/12/2026, user's request: everyone has the contacts, as the calendar;
-/// the spaces given are the Vault's). A reserved folder stays given by hand.
+/// D-305 (mockup 98): every space of the organization that is not reserved is every member's,
+/// admins included: Vault, Contacts, Stack and Calendar. Not the admins' space, Billing (its
+/// members are added one by one) nor another app's. Only spaces this vault can open are known
+/// by kind; the others wait for an app that holds them.
 pub fn everyones(s: &Session, o: &OrgSession, st: &State) -> Vec<SpaceId> {
-    let key = o.m.key();
-    let mut v: Vec<SpaceId> = [
-        super::contacts::unfiled_of(s, &key),
-        super::agenda_org::calendar_of(s, &key),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    for sv in st.spaces.iter().filter(|x| !x.reserved) {
-        if s.spaces
-            .iter()
-            .any(|x| x.id == sv.id && (x.for_contacts || x.calendar))
-            && !v.contains(&sv.id)
-        {
-            v.push(sv.id);
-        }
-    }
-    v
-}
-
-pub fn invite_spaces(s: &Session, o: &OrgSession, st: &State) -> Vec<(SpaceId, String, bool)> {
-    let auto = everyones(s, o, st);
+    let bill = crate::billing::known_space(s);
     st.spaces
         .iter()
-        .filter(|v| !auto.contains(&v.id))
-        // The admins' space (mailbox, people's costs) is the admins' only, through the
-        // organization key: never offered to someone invited.
-        .filter(|v| !o.hidden.contains(&v.id))
-        .map(|v| (v.id, o.space_name(v.id), v.reserved))
+        .filter(|sv| !sv.reserved && !o.hidden.contains(&sv.id) && Some(sv.id) != bill)
+        .filter(|sv| {
+            s.spaces
+                .iter()
+                .chain(s.agenda.spaces.iter())
+                .chain(s.stack_spaces.iter())
+                .any(|x| x.id == sv.id && !x.admin && !x.billing && x.app.is_none())
+        })
+        .map(|sv| sv.id)
         .collect()
 }
 
@@ -866,33 +919,30 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             }),
             cx,
         );
-        // The organization's calendar is everyone's, not a space to give (D-183: it was
-        // listed here, nowhere else).
+        // D-305 (mockup 98d): every space not reserved is everyone's; the column lists the
+        // others the member holds (reserved ones, Billing), as chips; + Reserved on hover gives
+        // one.
         let auto = everyones(s, o, st);
-        let given: Vec<String> = m
+        let by_hand: Vec<&SpaceView> = st
             .spaces
             .iter()
-            .filter(|x| st.spaces.iter().any(|v| v.id == **x) && !auto.contains(x))
-            .map(|x| o.space_name(*x))
+            .filter(|x| !auto.contains(&x.id) && !o.hidden.contains(&x.id))
             .collect();
-        // 03/12/2026 (user's request): one select box, as the role, instead of a block of
-        // chips that grew with each space; the menu ticks them.
-        let (label, all_names) = if admin {
-            (tr("All").to_owned(), String::new())
-        } else {
-            match given.len() {
-                0 => ("—".to_owned(), String::new()),
-                1 => (given[0].clone(), String::new()),
-                n => (crate::trf!("{} +{}", given[0], n - 1), given.join(", ")),
-            }
-        };
-        // Spaces menu: each space with a check.
-        let mut sm = menu_box(t).top(px(30.)).left_0().w(px(220.));
-        for sv in st.spaces.iter().filter(|x| !auto.contains(&x.id)) {
+        let held: Vec<SpaceId> = by_hand
+            .iter()
+            .filter(|x| m.spaces.contains(&x.id))
+            .map(|x| x.id)
+            .collect();
+        // Spaces menu: the spaces given by hand, each with a check.
+        let mut sm = menu_box(t).top(px(30.)).left_0().w(px(240.));
+        for sv in &by_hand {
             let on = m.spaces.contains(&sv.id);
             let sid = sv.id;
             let current = m.spaces.clone();
-            let locked = sv.reserved && !i_admins;
+            // D-207: a reserved space is changed by its owner, or by any Super Admin once it has
+            // none.
+            let locked =
+                sv.reserved && !(sv.owner == Some(st.me.id) || (i_admins && sv.owner.is_none()));
             sm = sm.child(
                 menu_item(
                     format!("msp-{id}-{sid}"),
@@ -930,39 +980,65 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             );
         }
         let spaces_open = o.ui.menu == Some(OrgMenu::Spaces(id));
+        let mut chips = div().flex().flex_wrap().items_center().gap(px(6.)).child(
+            div()
+                .id(SharedString::from(format!("spaces-every-{id}")))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .h(px(22.))
+                .px(px(8.))
+                .rounded(RADIUS_SM)
+                .bg(t.surface_hover)
+                .text_size(TEXT_SM)
+                .child(icon("users", 13., t.text_muted))
+                .child(tr("Every space"))
+                .tooltip(tip(tr("Every space that is not reserved")))
+                .test_support(),
+        );
+        for sid in &held {
+            let reserved = st.spaces.iter().any(|v| v.id == *sid && v.reserved);
+            chips = chips.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .h(px(20.))
+                    .px(px(7.))
+                    .rounded(RADIUS_SM)
+                    .bg(t.accent_soft)
+                    .text_color(t.accent_text)
+                    .text_size(TEXT_XS)
+                    .font_weight(W_MEDIUM)
+                    .when(reserved, |d| d.child(icon("lock", 11., t.accent_text)))
+                    .child(o.space_name(*sid)),
+            );
+        }
+        let can_give = !by_hand.is_empty() && o.can(Perm::Manage);
+        let group = SharedString::from(format!("mrow-{id}"));
         let spaces_cell = div()
             .relative()
             .flex_1()
             .min_w_0()
-            .when(admin, |d| d.text_color(t.text_muted).child(label.clone()))
-            .when(!admin, |d| {
+            .child(chips.when(can_give, |d| {
                 d.child(
                     div()
                         .id(SharedString::from(format!("spaces-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .h(px(22.))
+                        .px(px(6.))
+                        .rounded(RADIUS_SM)
                         .cursor_pointer()
-                        // No tooltip over the menu while it is open.
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .hover(|d| d.bg(t.surface_hover))
                         .when(!spaces_open, |d| {
-                            d.tooltip(crate::ui::tip(if all_names.is_empty() {
-                                tr("Change the spaces").to_owned()
-                            } else {
-                                all_names.clone()
-                            }))
+                            d.invisible().group_hover(group.clone(), |d| d.visible())
                         })
-                        .child(
-                            value_box(t)
-                                .w_full()
-                                .max_w(px(200.))
-                                .h(px(26.))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .child(label),
-                                )
-                                .child(icon("chevron", 14., t.text_muted)),
-                        )
+                        .child(icon("plus", 12., t.text_muted))
+                        .child(tr("Reserved"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(o) = org_mut(this) {
                                 o.ui.menu = if o.ui.menu == Some(OrgMenu::Spaces(id)) {
@@ -975,7 +1051,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         }))
                         .test_support(),
                 )
-            })
+            }))
             .when(spaces_open, |d| d.child(deferred(crate::ui::drop_in(sm))));
         // 04/12/2026: On when set up; To set up when required of them; Off otherwise.
         let two_fa = if m.two_fa {
@@ -1010,6 +1086,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         table = table.child(
             cols(div())
                 .id(SharedString::from(format!("member-{id}")))
+                .group(format!("mrow-{id}"))
                 .min_h(px(52.))
                 .py(px(8.))
                 .when(!me, |d| {
@@ -4837,91 +4914,6 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
             .map(|r| (crate::i18n::tr_owned(r.label()), r.id == f.role))
             .collect();
         let ids: Vec<String> = offered.iter().map(|r| r.id.clone()).collect();
-        // Mockup 58a: the spaces in a list of boxes, the reserved ones locked away by default.
-        let offered_spaces = invite_spaces(s, o, st);
-        let all_ids: Vec<SpaceId> = offered_spaces.iter().map(|(id, _, _)| *id).collect();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .border_1()
-            .border_color(t.line)
-            .rounded(RADIUS_MD)
-            .max_h(px(190.))
-            .overflow_hidden();
-        for (n, (id, name, reserved)) in offered_spaces.iter().enumerate() {
-            let on = f.spaces.contains(id);
-            let id = *id;
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("inv-sp-{id}")))
-                    .h(px(32.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .cursor_pointer()
-                    .when(n > 0, |d| d.border_t_1().border_color(t.line))
-                    .hover(|d| d.bg(t.surface_hover))
-                    .child(crate::ui::tick_box(t, on))
-                    .child(icon(
-                        if *reserved { "lock" } else { "folder" },
-                        14.,
-                        t.text_muted,
-                    ))
-                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                    .when(*reserved, |d| {
-                        d.child(
-                            div()
-                                .text_size(TEXT_XS)
-                                .text_color(t.text_faint)
-                                .child(tr("Reserved")),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(f) = org_mut(this).and_then(|o| o.ui.invite.as_mut())
-                            && !f.spaces.remove(&id)
-                        {
-                            f.spaces.insert(id);
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-            );
-        }
-        let link = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<CleisApp>| {
-            let ids = all_ids.clone();
-            div()
-                .id(id)
-                .text_size(TEXT_SM)
-                .text_color(t.accent_text)
-                .cursor_pointer()
-                .child(tr(label))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(f) = org_mut(this).and_then(|o| o.ui.invite.as_mut()) {
-                        f.spaces = if on {
-                            ids.iter().copied().collect()
-                        } else {
-                            BTreeSet::new()
-                        };
-                    }
-                    cx.notify();
-                }))
-                .test_support()
-        };
-        let chosen = f.spaces.iter().filter(|x| all_ids.contains(x)).count();
-        let spaces_head = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(TEXT_XS)
-                    .text_color(t.text_faint)
-                    .child(crate::trf!("{} of {}", chosen, all_ids.len())),
-            )
-            .child(link("inv-sp-all", "All", true, cx))
-            .child(link("inv-sp-none", "None", false, cx));
         let groups = super::org_people::invite_groups(s, o, f, t, cx);
         let validity = f.validity;
         let body = card(t, tr("Invite"))
@@ -4945,16 +4937,6 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     }),
                     cx,
                 ),
-            ))
-            .child(field(
-                t,
-                tr("Spaces"),
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(spaces_head)
-                    .child(list),
             ))
             .when_some(groups, |d, g| d.child(field(t, tr("Groups"), g)))
             .child(field(
@@ -4990,9 +4972,15 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
     if let Some(f) = &o.ui.new_space {
         let i_super = st.is_some_and(|s| s.me.role == SUPER_ADMIN);
         let reserved = f.reserved;
-        let body = card(t, tr("New space"))
+        let kind = f.kind;
+        let title = match kind {
+            SpaceKindUi::Contacts => "New contacts folder",
+            SpaceKindUi::Stack => "New Stack space",
+            _ => "New space",
+        };
+        let body = card(t, tr(title))
             .child(field(t, tr("Name"), Input::new(&f.name).id("space-name")))
-            .child(field(
+            .when(kind == SpaceKindUi::Vault, |d| d.child(field(
                 t,
                 "Encryption",
                 div().when(reserved, |d| d.opacity(0.5)).child(seg(
@@ -5012,8 +5000,8 @@ pub fn dialog(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Div
                     }),
                     cx,
                 )),
-            ))
-            .when(i_super, |d| {
+            )))
+            .when(i_super && kind != SpaceKindUi::Contacts, |d| {
                 d.child(
                     div()
                         .id("space-reserved")
@@ -6070,26 +6058,18 @@ impl CleisApp {
                 error: None,
             });
         }
-        // Mockup 58a: every space that is not reserved, by default.
-        if let Some(s) = self.session()
-            && let Some(o) = s.org.as_ref()
-            && let Some(st) = o.state.as_ref()
-        {
-            // Lot 70: never the Billing space (its members are added one by one).
-            let bill = crate::billing::known_space(s);
-            let all: BTreeSet<SpaceId> = invite_spaces(s, o, st)
-                .into_iter()
-                .filter(|(id, _, reserved)| !reserved && Some(*id) != bill)
-                .map(|(id, _, _)| id)
-                .collect();
-            if let Some(f) = s.org.as_mut().and_then(|o| o.ui.invite.as_mut()) {
-                f.spaces = all;
-            }
-        }
         cx.notify();
     }
 
     fn send_invite(&mut self, cx: &mut Context<Self>) {
+        // D-305 (mockup 98a): no choice of spaces; every space not reserved.
+        let all: Vec<SpaceId> = self
+            .session()
+            .and_then(|s| {
+                let o = s.org.as_ref()?;
+                Some(everyones(s, o, o.state.as_ref()?))
+            })
+            .unwrap_or_default();
         let Some(o) = org_mut(self) else { return };
         let Some(f) = o.ui.invite.as_mut() else {
             return;
@@ -6105,7 +6085,7 @@ impl CleisApp {
             name: f.name.read(cx).value().trim().to_string(),
             email,
             role: f.role.clone(),
-            spaces: f.spaces.iter().copied().collect(),
+            spaces: all,
             address: o.m.address.clone(),
             secret: None,
             days,
@@ -6142,7 +6122,22 @@ impl CleisApp {
     }
 
     pub fn open_new_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Design")));
+        self.open_new_space_of(SpaceKindUi::Vault, window, cx);
+    }
+
+    /// Mockup 98b: New in a kind's section makes a space of that kind.
+    pub fn open_new_space_of(
+        &mut self,
+        kind: SpaceKindUi,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hint = match kind {
+            SpaceKindUi::Contacts => "Suppliers",
+            SpaceKindUi::Stack => "Projects",
+            _ => "Design",
+        };
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr(hint)));
         name.update(cx, |i, cx| i.focus(window, cx));
         if let Some(o) = org_mut(self) {
             o.ui.new_space = Some(SpaceForm {
@@ -6150,7 +6145,30 @@ impl CleisApp {
                 // 01/12/2026: end-to-end by default.
                 mode: SpaceMode::EndToEnd,
                 reserved: false,
+                kind,
             });
+        }
+        cx.notify();
+    }
+
+    /// Mockup 98c: Add member of a reserved space, its search box focused.
+    pub fn open_space_add(&mut self, space: SpaceId, window: &mut Window, cx: &mut Context<Self>) {
+        if org_mut(self)
+            .and_then(|o| o.ui.space_add.as_ref())
+            .is_some_and(|(sp, _)| *sp == space)
+        {
+            if let Some(o) = org_mut(self) {
+                o.ui.space_add = None;
+            }
+            cx.notify();
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+        input.update(cx, |i, cx| i.focus(window, cx));
+        let sub = cx.observe(&input, |_, _, cx| cx.notify());
+        if let Some(o) = org_mut(self) {
+            o.ui.subs.push(sub);
+            o.ui.space_add = Some((space, input));
         }
         cx.notify();
     }
@@ -6165,7 +6183,15 @@ impl CleisApp {
             o.ui.new_space = Some(f);
             return;
         }
-        self.org_new_space(name, f.mode, f.reserved, cx);
+        match f.kind {
+            SpaceKindUi::Contacts => {
+                self.org_new_contacts_space(name, false, cx);
+            }
+            SpaceKindUi::Stack => {
+                self.org_new_library_space(name, f.reserved, cx);
+            }
+            _ => self.org_new_space(name, f.mode, f.reserved, cx),
+        }
     }
 
     pub fn open_new_role(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -7091,6 +7117,40 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                         .map(|sv| sv.id)
                         .find(|id| o.names.get(id).is_some_and(|n| n == name))
                 });
+            }
+        }
+        // Mockup 98: the reserved spaces of others unfolded; Accounting's Add member open; the
+        // People menu of reserved spaces.
+        "spaces-others" => {
+            if let Some(o) = org_mut(app) {
+                o.ui.others_open = true;
+            }
+        }
+        "space-add" => {
+            let id = org_mut(app).and_then(|o| {
+                o.state.as_ref().and_then(|st| {
+                    st.spaces
+                        .iter()
+                        .map(|sv| sv.id)
+                        .find(|id| o.names.get(id).is_some_and(|n| n == "Accounting"))
+                })
+            });
+            if let Some(id) = id {
+                if let Some(o) = org_mut(app) {
+                    o.ui.space_open = Some(id);
+                }
+                app.open_space_add(id, window, cx);
+            }
+        }
+        "people-reserved" => {
+            let id = org_mut(app).and_then(|o| {
+                o.state
+                    .as_ref()
+                    .and_then(|st| st.members.iter().find(|m| m.name == "Tom Durand"))
+                    .map(|m| m.id)
+            });
+            if let (Some(id), Some(o)) = (id, org_mut(app)) {
+                o.ui.menu = Some(OrgMenu::Spaces(id));
             }
         }
         // Mockup 46d: the Website column, its open button on the selected row.
@@ -8813,13 +8873,19 @@ type RightAct = Box<dyn Fn(&mut CleisApp, &mut Context<CleisApp>)>;
 /// server is the ceiling: a space takes a right away, never gives one (a box the role does not
 /// allow is greyed, its tip says why). Administrators: everything, greyed.
 fn space_members(
+    s: &Session,
     o: &OrgSession,
     st: &State,
     sv: &SpaceView,
+    billing: bool,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> impl IntoElement {
+    let _ = s;
     let space = sv.id;
+    // Mockup 98c: only a reserved space (or Billing) has members to add or take out; a space
+    // not reserved is every member's, its panel shows Edit and Show passwords only.
+    let listed = sv.reserved || billing;
     let manage = o.can(Perm::Manage);
     let i_super = st.me.role == SUPER_ADMIN;
     // D-207: a reserved space is changed by its owner, or by any Super Admin once it has none.
@@ -8842,7 +8908,7 @@ fn space_members(
                 .font_weight(W_MEDIUM)
                 .child(div().w(px(28.)))
                 .child(div().flex_1().min_w_0().child(tr("Member")))
-                .child(col(96.).child(tr("Access")))
+                .when(!listed, |d| d.child(col(96.).child(tr("Access"))))
                 .child(
                     col(96.)
                         .id("h-edit")
@@ -8856,7 +8922,12 @@ fn space_members(
                         .tooltip(tip(tr("Without: copy and fill only"))),
                 ),
         );
+    let mut outside: Vec<&MemberView> = vec![];
     for m in st.members.iter().filter(|m| !m.revoked) {
+        if listed && !m.spaces.contains(&space) {
+            outside.push(m);
+            continue;
+        }
         let mid = m.id;
         let admin = is_admin_role(&m.role);
         let role = st.roles.iter().find(|r| r.id == m.role);
@@ -8987,6 +9058,8 @@ fn space_members(
         );
         panel = panel.child(
             grid(div())
+                .id(SharedString::from(format!("smrow-{space}-{mid}")))
+                .group(format!("smrow-{space}-{mid}"))
                 .h(px(40.))
                 .child(super::profile::member(t, m, 28.))
                 .child(
@@ -9023,10 +9096,115 @@ fn space_members(
                             )
                         }),
                 )
-                .child(access)
+                .when(!listed, |d| d.child(access))
                 .child(edit)
-                .child(show),
+                .child(show)
+                .when(listed, |d| {
+                    let current = current.clone();
+                    d.child(
+                        div().w(px(28.)).flex().justify_end().child(
+                            icon_button(
+                                SharedString::from(format!("sm-remove-{space}-{mid}")),
+                                t,
+                                "x",
+                                true,
+                            )
+                            .invisible()
+                            .when(editable && !owner, |d| {
+                                d.group_hover(format!("smrow-{space}-{mid}"), |d| d.visible())
+                            })
+                            .tooltip(tip(tr("Take out of the space")))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if !editable || owner {
+                                    return;
+                                }
+                                let mut next = current.clone();
+                                next.retain(|x| *x != space);
+                                this.org_member(
+                                    MemberChange {
+                                        member: mid,
+                                        spaces: Some(next),
+                                        ..Default::default()
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .test_support(),
+                        ),
+                    )
+                }),
         );
+    }
+    // Mockup 98c: Add member, among those not in it (members join first, then are added here).
+    if listed && manage && !locked && !outside.is_empty() {
+        let adding = o.ui.space_add.as_ref().filter(|(sp, _)| *sp == space);
+        let query = adding
+            .map(|(_, i)| cleis_core::text::fold(i.read(cx).value().trim()))
+            .unwrap_or_default();
+        let mut add = div().relative().flex().pl(px(56.)).pt(px(6.)).child(
+            button(
+                SharedString::from(format!("sm-add-{space}")),
+                t,
+                BtnKind::Default,
+                false,
+            )
+            .child(icon("plus", 14., t.text))
+            .child(tr("Add member"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.open_space_add(space, window, cx);
+            }))
+            .test_support(),
+        );
+        if let Some((_, input)) = adding {
+            let mut menu = menu_box(t)
+                .top(px(40.))
+                .left(px(56.))
+                .w(px(260.))
+                .child(div().p(px(4.)).child(Input::new(input).id("sm-add-search")));
+            for m in outside
+                .iter()
+                .filter(|m| query.is_empty() || cleis_core::text::fold(&m.name).contains(&query))
+            {
+                let mid = m.id;
+                let mut next = m.spaces.clone();
+                next.push(space);
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!("sm-add-{space}-{mid}")))
+                        .h(px(32.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(t.surface_hover))
+                        .child(super::profile::member(t, m, 22.))
+                        .child(m.name.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(o) = org_mut(this) {
+                                o.ui.space_add = None;
+                            }
+                            this.org_member(
+                                MemberChange {
+                                    member: mid,
+                                    spaces: Some(next.clone()),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        }))
+                        .test_support(),
+                );
+            }
+            add = add.child(deferred(crate::ui::drop_in(
+                menu.id("sm-add-menu").occlude(),
+            )));
+        }
+        panel = panel.child(add);
     }
     panel.test_support()
 }
@@ -9048,26 +9226,265 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_size(TEXT_XS)
             .text_color(t.text_muted)
             .font_weight(W_MEDIUM)
-            .child(div().flex_1().min_w_0().child(tr("Space")))
+            .child(div().flex_1().min_w_0().pl(px(22.)).child(tr("Space")))
             .child(div().w(px(80.)).flex().justify_end().child(tr("Items")))
-            .child(div().w(px(200.)).child(tr("Members")))
+            .child(div().w(px(220.)).child(tr("Members")))
             .child(div().w(px(140.)).child(tr("Encryption")))
-            .child(
-                div()
-                    .id("h-reserved")
-                    .w(px(80.))
-                    .child(tr("Reserved"))
-                    .tooltip(tip(
-                        "Members changed by its owner only; other admins do not see it",
-                    )),
-            )
-            .child(div().w(px(64.))),
+            .child(div().w(px(96.))),
     );
     let i_super = st.me.role == SUPER_ADMIN;
-    for sv in st.spaces.iter().filter(|sv| !o.hidden.contains(&sv.id)) {
-        let id = sv.id;
-        let reserved = sv.reserved;
-        let holds = s.vault.space_key(id).is_some() && (!reserved || i_super);
+    let bill = crate::billing::known_space(s);
+    let shown: Vec<&SpaceView> = st
+        .spaces
+        .iter()
+        .filter(|sv| !o.hidden.contains(&sv.id))
+        .collect();
+    let manage = o.can(Perm::Manage);
+    // Mockup 98b: one table cut by kind, each with its New (Calendar and Other have none).
+    for kind in [
+        SpaceKindUi::Vault,
+        SpaceKindUi::Contacts,
+        SpaceKindUi::Stack,
+        SpaceKindUi::Calendar,
+        SpaceKindUi::Other,
+    ] {
+        let rows: Vec<&&SpaceView> = shown
+            .iter()
+            .filter(|sv| !others_reserved(st, sv) && space_kind(s, sv.id) == kind)
+            .collect();
+        let new = matches!(
+            kind,
+            SpaceKindUi::Vault | SpaceKindUi::Contacts | SpaceKindUi::Stack
+        ) && manage;
+        if rows.is_empty() && !new {
+            continue;
+        }
+        table = table.child(
+            cols(div())
+                .id(SharedString::from(format!("space-kind-{}", kind.id())))
+                .h(px(40.))
+                .bg(t.surface_hover)
+                .border_b_1()
+                .border_color(t.line)
+                .font_weight(W_STRONG)
+                .child(icon(kind.icon(), 15., t.accent_text))
+                .child(tr(kind.label()))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .font_weight(W_REGULAR)
+                        .text_color(t.text_muted)
+                        .child(rows.len().to_string()),
+                )
+                .when(kind == SpaceKindUi::Other, |d| {
+                    d.tooltip(tip(tr(
+                        "Spaces of another app, or whose key this computer has not received yet",
+                    )))
+                })
+                .child(div().flex_1())
+                .when(new, |d| {
+                    d.child(
+                        button(
+                            SharedString::from(format!("spaces-new-{}", kind.id())),
+                            t,
+                            BtnKind::Ghost,
+                            false,
+                        )
+                        .child(icon("plus", 14., t.text))
+                        .child(tr("New"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_new_space_of(kind, window, cx)
+                        }))
+                        .test_support(),
+                    )
+                })
+                .test_support(),
+        );
+        for sv in rows {
+            table = table.child(space_row(s, o, st, sv, kind, Some(sv.id) == bill, t, cx));
+            if o.ui.space_open == Some(sv.id) {
+                table = table.child(space_members(s, o, st, sv, Some(sv.id) == bill, t, cx));
+            }
+        }
+    }
+    let mut page = div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(head(t, "Spaces"))
+        .child(
+            section(t)
+                .id("spaces-table")
+                .p_0()
+                .overflow_hidden()
+                .child(table)
+                .test_support(),
+        );
+    // Mockup 98b: the reserved spaces of others, apart, folded by default.
+    let others: Vec<&&SpaceView> = shown.iter().filter(|sv| others_reserved(st, sv)).collect();
+    if !others.is_empty() {
+        let open = o.ui.others_open;
+        let mut part = div().flex().flex_col().child(
+            cols(div())
+                .id("spaces-others")
+                .h(px(40.))
+                .cursor_pointer()
+                .font_weight(W_STRONG)
+                .child(icon("lock", 15., t.accent_text))
+                .child(tr("Reserved spaces of others"))
+                .child(
+                    div()
+                        .text_size(TEXT_XS)
+                        .font_weight(W_REGULAR)
+                        .text_color(t.text_muted)
+                        .child(others.len().to_string()),
+                )
+                .child(div().flex_1())
+                .child(
+                    gpui_kit::svg()
+                        .path("icons/chevron.svg")
+                        .size(px(14.))
+                        .text_color(t.text_muted)
+                        .with_transformation(gpui_kit::Transformation::rotate(gpui_kit::radians(
+                            if open {
+                                0.
+                            } else {
+                                -std::f32::consts::FRAC_PI_2
+                            },
+                        ))),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(o) = org_mut(this) {
+                        o.ui.others_open = !o.ui.others_open;
+                    }
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+        if open {
+            for sv in others {
+                let id = sv.id;
+                let owner = sv.owner;
+                // D-207: a Super Admin joins an ownerless reserved space (its Super Admin copy).
+                let can_join = i_super && owner.is_none();
+                let owner_name = owner.map(|m| o.member_name(m));
+                let me = st.me.id;
+                let current = st
+                    .members
+                    .iter()
+                    .find(|m| m.id == me)
+                    .map(|m| m.spaces.clone())
+                    .unwrap_or_default();
+                part = part.child(
+                    cols(div())
+                        .id(SharedString::from(format!("others-row-{id}")))
+                        .h(px(44.))
+                        .border_t_1()
+                        .border_color(t.line)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .pl(px(22.))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(icon("lock", 15., t.text_muted))
+                                .child(o.space_name(id)),
+                        )
+                        .child(
+                            div()
+                                .w(px(80.))
+                                .flex()
+                                .justify_end()
+                                .text_color(t.text_muted)
+                                .child(sv.items.to_string()),
+                        )
+                        .child(
+                            div().w(px(220.)).flex().items_center().gap(px(8.)).child(
+                                match (owner, &owner_name) {
+                                    (Some(m), Some(n)) => div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(match st.members.iter().find(|x| x.id == m) {
+                                            Some(x) => super::profile::member(t, x, 22.),
+                                            None => avatar(t, &initials(n), 22.),
+                                        })
+                                        .child(n.clone()),
+                                    _ => div().text_color(t.text_muted).child(tr("No owner")),
+                                },
+                            ),
+                        )
+                        .child(div().w(px(140.)).flex().child(match sv.mode {
+                            SpaceMode::Standard => chip(t, Tone::Neutral, tr("Standard"), false),
+                            SpaceMode::EndToEnd => chip(t, Tone::Ok, tr("End-to-end"), false),
+                        }))
+                        .child(
+                            div().w(px(96.)).flex().justify_end().child(
+                                button(
+                                    SharedString::from(format!("join-{id}")),
+                                    t,
+                                    BtnKind::Default,
+                                    false,
+                                )
+                                .child(tr("Join"))
+                                .when(!can_join, |d| {
+                                    d.opacity(0.4).tooltip(tip(match &owner_name {
+                                        Some(n) => crate::trf!("Only {} adds members to it", n),
+                                        None => tr("Only an Admin joins it").to_owned(),
+                                    }))
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if !can_join {
+                                        return;
+                                    }
+                                    let mut next = current.clone();
+                                    if !next.contains(&id) {
+                                        next.push(id);
+                                    }
+                                    this.org_member(
+                                        MemberChange {
+                                            member: me,
+                                            spaces: Some(next),
+                                            ..Default::default()
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .test_support(),
+                            ),
+                        )
+                        .test_support(),
+                );
+            }
+        }
+        page = page.child(section(t).p_0().overflow_hidden().child(part));
+    }
+    page
+}
+
+/// A space's line (mockup 98b): not reserved, Everyone and its count; reserved (or Billing), its
+/// members' faces.
+#[allow(clippy::too_many_arguments)]
+fn space_row(
+    s: &Session,
+    o: &OrgSession,
+    st: &State,
+    sv: &SpaceView,
+    kind: SpaceKindUi,
+    billing: bool,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> impl IntoElement {
+    let _ = s;
+    let id = sv.id;
+    let reserved = sv.reserved;
+    let i_super = st.me.role == SUPER_ADMIN;
+    let holds = s.vault.space_key(id).is_some() && (!reserved || i_super);
+    let listed = reserved || billing;
+    let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
+    let members: Div = if listed {
         let mut faces = div().flex().items_center();
         for (k, m) in sv.members.iter().take(5).enumerate() {
             faces = faces.child(
@@ -9082,149 +9499,182 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                     }),
             );
         }
-        faces = faces.child(
+        faces.child(
             div()
                 .ml(px(8.))
                 .text_color(t.text_muted)
                 .child(sv.members.len().to_string()),
-        );
-        let open = o.ui.space_open == Some(id);
-        let hover = t.surface_hover;
-        table = table.child(
-            cols(div())
-                .id(SharedString::from(format!("space-row-{id}")))
-                .h(px(44.))
-                .border_b_1()
-                .border_color(t.line)
-                .cursor_pointer()
-                .when(open, |d| d.bg(hover))
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(o) = org_mut(this) {
-                        o.ui.space_open = if o.ui.space_open == Some(id) {
-                            None
-                        } else {
-                            Some(id)
-                        };
-                    }
-                    cx.notify();
-                }))
+        )
+    } else {
+        let total = st.members.iter().filter(|m| !m.revoked).count();
+        let n = sv.members.len();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .id(SharedString::from(format!("everyone-{id}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(RADIUS_SM)
+                    .bg(t.surface_hover)
+                    .text_size(TEXT_SM)
+                    .child(icon("users", 13., t.text_muted))
+                    .child(tr("Everyone"))
+                    .when(n < total, |d| {
+                        d.tooltip(tip(tr("Being given to every member at the next sync")))
+                    })
+                    .test_support(),
+            )
+            .child(div().text_color(t.text_muted).child(if n < total {
+                format!("{n}/{total}")
+            } else {
+                n.to_string()
+            }))
+    };
+    let open = o.ui.space_open == Some(id);
+    let hover = t.surface_hover;
+    let mine = sv.owner == Some(st.me.id);
+    cols(div())
+        .id(SharedString::from(format!("space-row-{id}")))
+        .h(px(44.))
+        .border_b_1()
+        .border_color(t.line)
+        .cursor_pointer()
+        .when(open, |d| d.bg(hover))
+        .hover(move |d| d.bg(hover))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(o) = org_mut(this) {
+                o.ui.space_open = if o.ui.space_open == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                };
+                o.ui.space_add = None;
+            }
+            cx.notify();
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(8.))
                 .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            gpui_kit::svg()
-                                .path("icons/chevron.svg")
-                                .size(px(14.))
-                                .flex_none()
-                                .text_color(t.text_muted)
-                                .with_transformation(gpui_kit::Transformation::rotate(
-                                    gpui_kit::radians(if open {
-                                        0.
-                                    } else {
-                                        -std::f32::consts::FRAC_PI_2
-                                    }),
-                                )),
-                        )
-                        .child(icon("folder", 16., t.text_muted))
-                        .child(o.space_name(id)),
-                )
-                .child(
-                    div()
-                        .w(px(80.))
-                        .flex()
-                        .justify_end()
+                    gpui_kit::svg()
+                        .path("icons/chevron.svg")
+                        .size(px(14.))
+                        .flex_none()
                         .text_color(t.text_muted)
-                        .child(sv.items.to_string()),
+                        .with_transformation(gpui_kit::Transformation::rotate(gpui_kit::radians(
+                            if open {
+                                0.
+                            } else {
+                                -std::f32::consts::FRAC_PI_2
+                            },
+                        ))),
                 )
-                .child(div().w(px(200.)).child(faces))
-                .child(div().w(px(140.)).flex().child(match sv.mode {
-                    SpaceMode::Standard => chip(t, Tone::Neutral, tr("Standard"), false),
-                    SpaceMode::EndToEnd => chip(t, Tone::Ok, tr("End-to-end"), false),
-                }))
-                .child(div().w(px(80.)).flex().child(if i_super {
-                    div()
-                        .id(SharedString::from(format!("reserve-{id}")))
-                        .cursor_pointer()
-                        .child(crate::ui::tick_box(t, sv.reserved))
+                .child(icon(
+                    if reserved {
+                        "lock"
+                    } else if billing {
+                        "receipt"
+                    } else if kind == SpaceKindUi::Calendar {
+                        "calendar"
+                    } else {
+                        "folder"
+                    },
+                    16.,
+                    t.text_muted,
+                ))
+                .child(div().min_w_0().truncate().child(o.space_name(id)))
+                .when(reserved && mine, |d| {
+                    d.child(
+                        div()
+                            .text_size(TEXT_SM)
+                            .text_color(t.text_muted)
+                            .child(tr("Yours")),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .w(px(80.))
+                .flex()
+                .justify_end()
+                .text_color(t.text_muted)
+                .child(sv.items.to_string()),
+        )
+        .child(div().w(px(220.)).child(members))
+        .child(div().w(px(140.)).flex().child(match sv.mode {
+            SpaceMode::Standard => chip(t, Tone::Neutral, tr("Standard"), false),
+            SpaceMode::EndToEnd => chip(t, Tone::Ok, tr("End-to-end"), false),
+        }))
+        .child(
+            div()
+                .w(px(96.))
+                .flex()
+                .justify_end()
+                .child(
+                    icon_button(SharedString::from(format!("rename-{id}")), t, "text", true)
+                        .when(!holds, |d| d.opacity(0.4))
+                        .tooltip(tip(if holds {
+                            "Rename"
+                        } else {
+                            "Only a member of the space renames it"
+                        }))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            if holds {
+                                this.open_rename(id, window, cx);
+                            }
+                        }))
+                        .test_support(),
+                )
+                .when(i_super && kind != SpaceKindUi::Calendar && !billing, |d| {
+                    d.child(
+                        icon_button(
+                            SharedString::from(format!("reserve-{id}")),
+                            t,
+                            if reserved { "unlock" } else { "lock" },
+                            true,
+                        )
+                        .tooltip(tip(if reserved {
+                            "Reserved: open it to every member"
+                        } else {
+                            "Reserve: its owner changes its members, other admins do not see it"
+                        }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.org_reserve(id, !reserved, cx)
                         }))
-                        .test_support()
-                        .into_any_element()
-                } else if sv.reserved {
-                    icon("lock", 14., t.text_muted).into_any_element()
-                } else {
-                    div().into_any_element()
-                }))
+                        .test_support(),
+                    )
+                })
                 .child(
-                    div()
-                        .w(px(64.))
-                        .flex()
-                        .justify_end()
-                        .child(
-                            icon_button(
-                                SharedString::from(format!("rename-{id}")),
-                                t,
-                                "text",
-                                true,
-                            )
-                            .when(!holds, |d| d.opacity(0.4))
-                            .tooltip(tip(if holds {
-                                "Rename"
-                            } else {
-                                "Only a member of the space renames it"
-                            }))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                if holds {
-                                    this.open_rename(id, window, cx);
-                                }
-                            }))
-                            .test_support(),
-                        )
-                        .child(
-                            icon_button(
-                                SharedString::from(format!("delspace-{id}")),
-                                t,
-                                "trash",
-                                true,
-                            )
-                            .tooltip(tip(tr("Delete")))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Some(o) = org_mut(this) {
-                                    o.ui.delete_space = Some(id);
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
-                        ),
-                )
-                .test_support(),
-        );
-        if open {
-            table = table.child(space_members(o, st, sv, t, cx));
-        }
-    }
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .child(
-            head(t, "Spaces").child(
-                button("spaces-new", t, BtnKind::Primary, false)
-                    .child(icon("plus", 16., t.primary_ink))
-                    .child(tr("New space"))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_new_space(window, cx)))
+                    icon_button(
+                        SharedString::from(format!("delspace-{id}")),
+                        t,
+                        "trash",
+                        true,
+                    )
+                    .tooltip(tip(tr("Delete")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(o) = org_mut(this) {
+                            o.ui.delete_space = Some(id);
+                        }
+                        cx.notify();
+                    }))
                     .test_support(),
-            ),
+                ),
         )
-        .child(section(t).p_0().overflow_hidden().child(table))
+        .test_support()
 }
 
 impl CleisApp {

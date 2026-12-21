@@ -1031,3 +1031,13 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `--page logs`, `--menu logs-picked|logs-server|logs-toast` ; essai
   `logs_kept_picked_copied_and_ignored`. Liste longue d'un onglet : table en `flex_1().min_h_0()`
   autour de l'`uniform_list` (sinon hauteur nulle, rien ne s'affiche).
+- Espaces à tous (D-305) : `screens::org::everyones` (non réservés, connus par leur sorte), donnés
+  par `give_everyones` à chaque membre, admins compris ; l'invitation envoie `everyones` (plus
+  de `InviteForm::spaces` affiché). Sorte d'un espace : `space_kind` (Vault, Contacts, Stack,
+  Calendar, Other) ; Stack = `SpaceInfo::library`, dans `Session::stack_spaces` (jamais dans
+  `s.spaces`). Ids : `space-kind-<sorte>`, `spaces-new-<sorte>`, `spaces-others`,
+  `others-row-<id>`, `join-<id>`, `sm-add-<id>` (menu `sm-add-<id>-<membre>`),
+  `sm-remove-<id>-<membre>` (survol de `smrow-…`), People `spaces-<membre>` (survol de
+  `member-<membre>`). Démo `--menu spaces-others|space-add|people-reserved` ; essai
+  `every_space_not_reserved_reaches_admins` (tests/org.rs).
+

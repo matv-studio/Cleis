@@ -4006,5 +4006,21 @@
   "Times": "Fois",
   "Warning": "Avertissement",
   "Push": "Envoi",
-  "Copies": "Copies"
+  "Copies": "Copies",
+  "Every space": "Tous les espaces",
+  "Every space that is not reserved": "Tous les espaces non réservés",
+  "Being given to every member at the next sync": "Donné à chaque membre à la prochaine synchro",
+  "Yours": "À vous",
+  "Reserved: open it to every member": "Réservé : l'ouvrir à tous les membres",
+  "Reserve: its owner changes its members, other admins do not see it": "Réserver : son propriétaire choisit ses membres, les autres admins ne le voient pas",
+  "Reserved spaces of others": "Espaces réservés des autres",
+  "No owner": "Sans propriétaire",
+  "Only {} adds members to it": "Seul·e {} y ajoute des membres",
+  "Only an Admin joins it": "Seul un admin le rejoint",
+  "Spaces of another app, or whose key this computer has not received yet": "Espaces d'une autre app, ou dont cet ordinateur n'a pas encore reçu la clé",
+  "Stack": "Stack",
+  "Take out of the space": "Retirer de l'espace",
+  "Add member": "Ajouter un membre",
+  "New contacts folder": "Nouveau dossier de contacts",
+  "New Stack space": "Nouvel espace Stack"
 }
