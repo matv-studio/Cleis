@@ -1,5 +1,21 @@
 # Cleis — état
 
+## 21/12/2026, soir — 0.5.6 puis 0.5.7 (Seamline 0.5.9)
+- 0.5.6 : Settings › Logs (D-304), espaces non réservés à tous et espaces par sorte (D-305,
+  maquette 98). Brouillon construit, remplacé par 0.5.7 (à ne pas publier).
+- 0.5.7 : plus de contacts faits deux fois avec une boîte Microsoft / Google (D-306 :
+  identité, un dossier distant par dossier, plafonds, refus d'un effacement massif) ;
+  événements et copies de tâches faits une fois dans Google et Outlook (`event_tx`,
+  `ics::google_id`, 409 changé) ; fiche des couleurs d'étiquettes réécrite seulement si elle
+  change, coupe-circuit `org::hold_runaways` ; calendriers de compte fusionnés réglage par
+  réglage (D-307, case Tasks) ; Logs au pied de la barre d'Activity ; code mort retiré.
+- Mise à jour du serveur depuis Cleis : reproduite sur le PC (service d'essai, 0.5.7 → 0.5.9
+  et 0.5.4 → 0.5.9 sans GitHub, archive apportée) : réussie en 8 s ; pas de défaut trouvé.
+  À tester en vrai sur 192.168.5.5 (0.5.6 → 0.5.9), panneau ouvert.
+- À faire : `seamline-server init` lancé par SSH sur Windows (USERDOMAIN = WORKGROUP) ne
+  restreint pas les droits du dossier de données (`restrict`, icacls) ; doubles déjà faits à
+  nettoyer par Merge & fix ; second « Uncategorized » à supprimer.
+
 ## 21/12/2026 — 0.5.5 (Seamline 0.5.6)
 - Carte « Moving local data to server » à la place des éléments de l'organisation seulement
   (`org::leave_shown`, `leave_disk::card`), plus par-dessus toute la fenêtre ; historique des
