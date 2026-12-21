@@ -1,5 +1,11 @@
 # Cleis — état
 
+## 21/12/2026 — 0.5.5 (Seamline 0.5.6)
+- Carte « Moving local data to server » à la place des éléments de l'organisation seulement
+  (`org::leave_shown`, `leave_disk::card`), plus par-dessus toute la fenêtre ; historique des
+  sauvegardes de l'organisation : 5 dernières puis « Show N more » ; refus du serveur nommé
+  par sorte (`refused_kind`), sans parler du rôle.
+
 ## 18/12/2026, 23 h — 0.5.4 refaite (Seamline 0.5.6 réétiquetée, D-303)
 - Étiquettes et brouillons Cleis 0.5.4 et Seamline 0.5.6 supprimés par l'utilisateur, refaits
   sur les nouveaux commits. Option B (D-303, S-15) : le serveur tient le Stack d'une
