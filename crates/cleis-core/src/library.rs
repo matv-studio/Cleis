@@ -1903,9 +1903,6 @@ impl PageDoc {
         self.doc.commit();
         Ok(())
     }
-    pub fn file_info(&self) -> Option<FileInfo> {
-        read_file(&self.meta())
-    }
     /// The protection set on this folder or page (`None`: as above).
     pub fn set_protection(&self, p: Option<Protection>) -> R<()> {
         self.set_meta("protection", p.map(|p| p.key()).unwrap_or(""))

@@ -1448,15 +1448,6 @@ impl CleisApp {
         cx.notify();
     }
 
-    pub fn media_seek_by(&mut self, dt: f64, cx: &mut Context<Self>) {
-        if let Some(d) = self.media_doc() {
-            let t = d.player.position() + dt;
-            d.player.seek(t);
-            d.moved = Instant::now();
-        }
-        cx.notify();
-    }
-
     pub fn media_volume(&mut self, v: f32, cx: &mut Context<Self>) {
         if let Some(d) = self.media_doc() {
             d.player.set_volume(v);

@@ -165,64 +165,6 @@ impl CleisApp {
         }
     }
 
-    /// "Into": the personal folder the account's own contacts go to; what was linked before
-    /// starts again (each contact is matched anew).
-    pub fn set_account_contacts_into(
-        &mut self,
-        pv: Provider,
-        account: &str,
-        space: SpaceId,
-        cx: &mut Context<Self>,
-    ) {
-        self.account_contacts_with(
-            pv,
-            account,
-            |m| {
-                let service = m.service;
-                m.folders.retain(|f| f.remote != default_remote(service));
-                m.folders.insert(
-                    0,
-                    FolderLink {
-                        space,
-                        remote: default_remote(service).to_owned(),
-                        remote_name: "Contacts".into(),
-                        links: BTreeMap::new(),
-                        from: String::new(),
-                    },
-                );
-            },
-            cx,
-        );
-        if !self.demo {
-            self.account_contacts_sync(&id_of(pv, account), cx);
-        }
-    }
-
-    /// "Its folders": all of them (each into a personal folder of its name), or its own only.
-    pub fn set_account_contacts_all(
-        &mut self,
-        pv: Provider,
-        account: &str,
-        on: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.account_contacts_with(
-            pv,
-            account,
-            |m| {
-                m.tenant = if on { "all".into() } else { String::new() };
-                if !on {
-                    let service = m.service;
-                    m.folders.retain(|f| f.remote == default_remote(service));
-                }
-            },
-            cx,
-        );
-        if on && !self.demo {
-            self.account_contacts_sync(&id_of(pv, account), cx);
-        }
-    }
-
     /// Whether an account's contacts are due (every few minutes).
     pub fn account_contacts_due(&self) -> Vec<String> {
         let crate::app::Phase::Main(s) = &self.phase else {

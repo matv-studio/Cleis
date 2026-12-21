@@ -2866,59 +2866,6 @@ pub fn tool_frame_fixed(id: &'static str, t: &Tokens, nav: Div, body: impl IntoE
         )
 }
 
-pub fn tool_frame(
-    id: &'static str,
-    s: &crate::app::Session,
-    t: &Tokens,
-    nav: Div,
-    body: impl IntoElement,
-    cx: &mut gpui_kit::Context<crate::app::CleisApp>,
-) -> Div {
-    div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .child(
-            div()
-                .id(SharedString::from(format!("{id}-nav")))
-                .w(px(220.))
-                .flex_none()
-                .h_full()
-                .overflow_y_scroll()
-                .restrict_scroll_to_axis()
-                .bg(t.surface)
-                .border_r_1()
-                .border_color(t.line)
-                .p(px(8.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(nav),
-        )
-        .child(crate::scroll::area(
-            id,
-            &s.scrolls,
-            div()
-                .id(id)
-                .flex_1()
-                .overflow_y_scroll()
-                .restrict_scroll_to_axis()
-                .px(px(32.))
-                .py(px(24.))
-                .child(
-                    div()
-                        .max_w(px(1100.))
-                        .mx_auto()
-                        .flex()
-                        .flex_col()
-                        .gap(px(16.))
-                        .child(body),
-                ),
-            t,
-            cx,
-        ))
-}
-
 /// The width button (D-184): `widen` or `narrow`, whichever a click does; when it changes, the new
 /// arrows open out (or close in) from the middle rather than swap at once.
 pub fn width_button(id: &'static str, t: &Tokens, wide: bool) -> Stateful<Div> {

@@ -152,10 +152,6 @@ pub fn stop() {
     }
 }
 
-pub fn started_here() -> bool {
-    CHILD.lock().is_ok_and(|c| c.is_some())
-}
-
 /// Addresses other computers reach this one at: the main local address (the one used for the
 /// way out), and the loopback for this computer.
 pub fn addresses(port: u16) -> Vec<String> {

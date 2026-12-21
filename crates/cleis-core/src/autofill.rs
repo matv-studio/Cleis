@@ -373,15 +373,6 @@ pub fn plan_sign_in() -> Plan {
     }
 }
 
-/// Only the 2FA code (Quick Access "2FA code" or a pending step).
-pub fn plan_totp(o: PlanOptions) -> Vec<Action> {
-    let mut v = vec![Action::Fill(Field::Totp)];
-    if o.press_enter {
-        v.push(Action::Press(Key::Enter));
-    }
-    v
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -563,10 +563,6 @@ impl CleisApp {
         self.update_contact(id, |c| Some(contact_edit::add_row(c, list)), cx);
     }
 
-    pub fn add_label(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.add_tag(text.trim(), cx);
-    }
-
     /// A label, or a trade (D-252: its key), put on the shown contact.
     pub fn add_tag(&mut self, key: &str, cx: &mut Context<Self>) {
         let label = key.trim().to_owned();

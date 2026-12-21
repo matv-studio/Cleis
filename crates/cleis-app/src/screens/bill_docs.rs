@@ -12,7 +12,7 @@ use cleis_core::PageId;
 use cleis_core::billing::*;
 use gpui_kit::TestSupportExt;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Div, ExternalPaths, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, Context, Div, ExternalPaths, SharedString, div, px};
 
 // ------------------------------------------------------------------ changes
 
@@ -3471,6 +3471,3 @@ fn purchase_panel(
                 }),
         )
 }
-
-#[allow(dead_code)]
-fn _unused(_: &Window) {}

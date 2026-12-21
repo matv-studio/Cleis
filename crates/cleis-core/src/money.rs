@@ -95,14 +95,6 @@ impl Money {
             period,
         })
     }
-
-    /// `€15.00` / `15,00 €` style formatting is left to the UI (locale); this is the
-    /// neutral form used in exports and tests.
-    pub fn to_plain(&self) -> String {
-        let sign = if self.cents < 0 { "-" } else { "" };
-        let c = self.cents.abs();
-        format!("{sign}{}.{:02} {}", c / 100, c % 100, self.currency)
-    }
 }
 
 fn detect_period(s: &str) -> Option<Period> {

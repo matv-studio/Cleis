@@ -73,36 +73,12 @@ impl Job {
     }
 }
 
-/// What a job sends from its thread to the window.
-pub enum JobEvent {
-    Step(&'static str),
-    Line(String),
-}
-
 impl CleisApp {
     pub fn job_close(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.session() {
             match s.job.as_mut() {
                 Some(j) if j.running() => j.hidden = true,
                 _ => s.job = None,
-            }
-        }
-        cx.notify();
-    }
-
-    pub fn job_show(&mut self, cx: &mut Context<Self>) {
-        if let Some(j) = self.session().and_then(|s| s.job.as_mut()) {
-            j.hidden = false;
-        }
-        cx.notify();
-    }
-
-    /// What a job's thread sent, applied.
-    pub fn job_event(&mut self, ev: JobEvent, cx: &mut Context<Self>) {
-        if let Some(j) = self.session().and_then(|s| s.job.as_mut()) {
-            match ev {
-                JobEvent::Step(s) => j.step(s),
-                JobEvent::Line(l) => j.note(&l),
             }
         }
         cx.notify();

@@ -43,9 +43,6 @@ impl Style {
     pub fn color_name(&self) -> Option<&'static str> {
         (self.color > 0).then(|| TONES[self.color as usize - 1])
     }
-    pub fn bg_name(&self) -> Option<&'static str> {
-        (self.bg > 0).then(|| TONES[self.bg as usize - 1])
-    }
 }
 
 /// A run of shown text (byte range in [`Parsed::text`]).

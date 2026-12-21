@@ -3322,19 +3322,6 @@ impl SegBox {
     }
 }
 
-#[allow(dead_code)]
-pub(super) fn seg_box(t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .p(px(2.))
-        .gap(px(2.))
-        .bg(t.bg)
-        .border_1()
-        .border_color(t.line_strong)
-        .rounded(RADIUS_MD)
-}
-
 fn toolbar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let p = &s.prefs.calendar;
     let view = p.view.clone();
@@ -11038,27 +11025,6 @@ impl CleisApp {
             }
         }
         cx.notify();
-    }
-
-    /// The calendar's search box, made once the window is at hand (D-161).
-    pub fn ensure_cal_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(s) = self.session() else { return };
-        if s.tab != crate::app::Tab::Calendar || s.agenda.search.is_some() {
-            return;
-        }
-        let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
-        let sub = cx.subscribe_in(&st, window, |this, input, ev: &InputEvent, _, cx| {
-            if let InputEvent::Change = ev {
-                let q = input.read(cx).value().to_string();
-                if let Some(s) = this.session() {
-                    s.agenda.query = q;
-                }
-                cx.notify();
-            }
-        });
-        if let Some(s) = self.session() {
-            s.agenda.search = Some((st, sub));
-        }
     }
 
     /// A result of the search: its day shown, its card opened; the search stays.

@@ -4990,12 +4990,6 @@ impl CleisApp {
         cx.notify();
     }
 
-    /// Moves a contact to another contacts space; an organization's contact stays in it and,
-    /// between two of its spaces, becomes a new contact there (as items, audit L-2).
-    pub fn move_contact(&mut self, id: ContactId, to: cleis_core::SpaceId, cx: &mut Context<Self>) {
-        self.move_contacts(vec![id], to, cx);
-    }
-
     /// Moves contacts to another contacts space in one Ctrl+Z (D-192: several picked).
     pub fn move_contacts(
         &mut self,

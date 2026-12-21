@@ -216,14 +216,7 @@ pub struct History {
     changed: Option<Instant>,
 }
 
-impl History {
-    pub fn can_go(&self, dir: NavigationDirection) -> bool {
-        match dir {
-            NavigationDirection::Back => !self.back.is_empty(),
-            NavigationDirection::Forward => !self.forward.is_empty(),
-        }
-    }
-}
+impl History {}
 
 /// Called at each render: a view that changed since the last one goes behind.
 pub fn track(s: &mut Session) {

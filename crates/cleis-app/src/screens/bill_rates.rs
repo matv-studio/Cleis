@@ -944,11 +944,6 @@ pub fn settings_page(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
 
 // ------------------------------------------------------------------ a contact's Billing (70g)
 
-/// The Billing tab is offered with Billing on, or when the contact already has its details.
-pub fn contact_tab_shown(s: &Session, c: &Contact) -> bool {
-    c.billing.is_some() || b::space(s).is_some()
-}
-
 pub fn contact_tab(s: &Session, c: &Contact, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let bl = c.billing.clone().unwrap_or_default();
     let id = c.id;

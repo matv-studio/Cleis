@@ -322,15 +322,6 @@ impl Player {
         self.seek(t);
     }
 
-    /// The widest picture made for the screen (the viewer's width).
-    pub fn set_max_width(&self, w: u32) {
-        let mut s = self.lock();
-        let w = w.clamp(160, 3840);
-        if (s.max_w as i64 - w as i64).abs() > 64 {
-            s.max_w = w;
-        }
-    }
-
     /// The picture for now (the last one due), and whether it is new since the last call.
     pub fn frame(&self) -> (Option<Arc<Frame>>, bool) {
         let pos = self.position();

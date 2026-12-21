@@ -15,8 +15,7 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, Hsla, SharedString, Stateful, Subscription, Window, deferred,
-    div, px,
+    AnyElement, Context, Div, Entity, Hsla, SharedString, Stateful, Subscription, Window, div, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -3467,8 +3466,4 @@ fn field(t: &Tokens, label: &str, control: impl IntoElement) -> Div {
                 .child(crate::i18n::tr_owned(label)),
         )
         .child(div().flex_1().min_w_0().child(control))
-}
-
-pub fn deferred_menu(el: impl IntoElement) -> AnyElement {
-    deferred(el).with_priority(2).into_any_element()
 }

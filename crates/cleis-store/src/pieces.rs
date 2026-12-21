@@ -102,12 +102,6 @@ impl Vault {
         Ok(moved)
     }
 
-    /// A copy of this vault (a backup) made whole: the pieces kept apart written back into
-    /// its rows, so that the copy holds everything without the Stack folder.
-    pub fn inline_blobs_into(&self, copy: &Path) -> Result<()> {
-        self.inline_blobs_in(&rusqlite::Connection::open(copy)?)
-    }
-
     pub(crate) fn inline_blobs_in(&self, conn: &rusqlite::Connection) -> Result<()> {
         let Some(dir) = &self.blob_dir else {
             return Ok(());

@@ -149,10 +149,6 @@ impl OutsideCal {
             .unwrap_or(&self.name)
     }
 
-    pub fn is_outlook(&self) -> bool {
-        matches!(self.source, Source::Outlook { .. })
-    }
-
     /// A calendar of an account (Outlook or Google), not a link.
     pub fn is_account(&self) -> bool {
         self.provider().is_some()

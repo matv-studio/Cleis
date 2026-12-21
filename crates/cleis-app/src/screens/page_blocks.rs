@@ -5007,48 +5007,6 @@ impl CleisApp {
         self.page_task_form(page, &title, Some(id), window, cx);
     }
 
-    /// A task of the calendar belonging to `page`: in the organization's calendar for a page of
-    /// an organization, in the vault otherwise; for me.
-    pub fn new_page_task(
-        &mut self,
-        page: PageId,
-        title: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<TaskId> {
-        let space = self.session()?.library.nodes.get(&page)?.space;
-        let org = self
-            .session()
-            .and_then(|s| s.org_of(space).map(|o| o.m.key()));
-        let task_space = match org {
-            Some(k) => self.ensure_calendar(&k, cx)?,
-            None => self.session()?.vault.home_space(),
-        };
-        let s = self.session()?;
-        let me = super::library::me(s, space);
-        let k = cleis_core::Task {
-            space: task_space,
-            title: title.trim().to_owned(),
-            page: Some(page),
-            author: me,
-            assignees: me
-                .map(|m| vec![cleis_core::work::Person::Member(m)])
-                .unwrap_or_default(),
-            ..Default::default()
-        };
-        let id = k.id;
-        // Remembered before it exists: Ctrl+Z in the calendar erases it (it was after, so
-        // Ctrl+Z put it back as it was, 15/12/2026).
-        self.remember(vec![], vec![id]);
-        let s = self.session()?;
-        if let Err(e) = s.vault.put_task(&k) {
-            s.toast = Some(crate::trf!("Not saved: {}", e).into());
-            return None;
-        }
-        s.agenda.tasks.push(k);
-        cx.notify();
-        Some(id)
-    }
-
     /// The Tasks block's link: a task of the calendar searched, to be tied to the page.
     pub fn start_task_pick(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
         let st = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search the calendar")));
