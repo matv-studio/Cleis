@@ -320,6 +320,9 @@ pub struct Session {
     pub job: Option<crate::screens::job::Job>,
     /// Mockup 91 (8), S-13: an organization leaving this computer's vault file.
     pub leave_disk: Option<crate::screens::leave_disk::LeaveDisk>,
+    /// Mockup 97: this computer's log, and Settings › Logs.
+    pub client_log: crate::client_log::ClientLog,
+    pub logs: crate::screens::logs::LogsUi,
     /// 17/12/2026: the copies, in my accounts, of organization tasks given to me (kept in my
     /// vault, never in the shared task).
     pub task_copies:
@@ -2040,6 +2043,13 @@ impl CleisApp {
             toast: None,
             job: None,
             leave_disk: None,
+            client_log: crate::client_log::ClientLog::open(
+                (!self.demo && !self.no_shortcuts)
+                    .then(crate::folders::local_dir)
+                    .flatten()
+                    .map(|d| d.join("logs.json")),
+            ),
+            logs: Default::default(),
             task_copies,
             stack: Default::default(),
             promoted: Default::default(),
@@ -2292,7 +2302,44 @@ impl CleisApp {
         };
         let msg: SharedString = crate::i18n::tr_dynamic(&msg.into()).into();
         s.toast = Some(msg.clone());
+        self.log_toast(&msg);
         self.clear_toast_after(msg, Duration::from_secs(secs), cx);
+    }
+
+    /// Mockup 97: every message of the bar in this computer's log (not Saved / Copied),
+    /// unless it was just written there (a sync's refusal, with its details).
+    fn log_toast(&mut self, msg: &SharedString) {
+        // Confirmations of a copy (the clipboard) say nothing worth keeping.
+        let low = msg.to_lowercase();
+        if [tr("Saved"), tr("Copied")].contains(&msg.as_ref())
+            || low.contains("copied")
+            || low.contains("copié")
+        {
+            return;
+        }
+        let Phase::Main(s) = &mut self.phase else {
+            return;
+        };
+        let tone = s
+            .toast_tone
+            .as_ref()
+            .filter(|(m, _)| m == msg)
+            .map(|(_, ok)| *ok);
+        let now = cleis_core::now();
+        let just = s
+            .client_log
+            .lines
+            .first()
+            .is_some_and(|l| l.message == msg.as_ref() && l.last >= now - 3);
+        if just {
+            return;
+        }
+        let (level, source) = crate::client_log::classify(msg, tone);
+        let org = match (source, s.org.as_ref()) {
+            ("Sync" | "Organization", Some(o)) => o.m.name.clone(),
+            _ => String::new(),
+        };
+        s.client_log.add(level, source, msg, "", &org);
     }
 
     /// Plans the removal of a message set directly in `Session::toast` (render calls it): a
@@ -2320,6 +2367,7 @@ impl CleisApp {
             return;
         }
         let short = [tr("Saved"), tr("Copied")].contains(&msg.as_ref());
+        self.log_toast(&msg);
         let after = Duration::from_millis(if short { 1500 } else { 4000 });
         self.clear_toast_after(msg, after, cx);
     }

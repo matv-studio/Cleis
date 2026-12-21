@@ -4383,3 +4383,24 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     encore dans la Library ; une page supprimée pendant que tous les Cleis étaient fermés laisse
     son fichier sur le serveur.
 
+- **D-304 (21/12/2026, maquette 97 validée avec changements) — Journaux dans les réglages ;
+  Activity en liste virtuelle.**
+  - Demande (12:28) : une section Logs en bas de la barre des réglages, qui garde ce qui
+    s'affiche en bas de la fenêtre (client) et ce que note le serveur, lisible et facile à
+    transmettre. Changements à la validation (12:55) : plus de « for Claude », un seul bouton
+    Copy ; Maj+clic choisit une suite de lignes (Ctrl/Cmd+clic une de plus), Copy en haut copie
+    la sélection (sinon tout ce qui est montré) ; Ignore retire la marque d'erreur une fois vue.
+  - Client : `client_log.rs` (`ClientLog`, fichier `logs.json` du dossier local, 30 jours,
+    5 000 lignes au plus) ; un message qui revient est une ligne avec son compte, remontée en
+    tête, de nouveau marquée si elle avait été ignorée. Tout message de la barre y entre
+    (`log_toast`, sauf Saved / Copied et les confirmations de copie) ; un refus de
+    synchronisation y entre avec chaque ligne refusée et sa raison (`refused_why`,
+    Seamline 0.5.8), une synchro qui échoue avec son erreur (une fois par raison nouvelle). La
+    barre montre « ×N » et Details (ouvre la ligne). Pastille rouge : erreurs non ignorées des
+    dernières 24 h.
+  - Serveur (Seamline 0.5.8, S-17) : `/v1/logs`, administrateurs seulement ; onglet
+    « Server · <organisation> » de la page.
+  - Activity (demande de 12:40, lenteurs) : `uniform_list` comme les Contacts
+    (`Scrolls::activity`), la recherche ne relit les événements que si quelque chose est tapé.
+  - En suspens : les journaux d'une organisation sans serveur (dossier partagé) n'ont pas
+    d'onglet Server.

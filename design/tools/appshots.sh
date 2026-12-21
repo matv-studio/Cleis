@@ -251,6 +251,11 @@ for theme in ${THEMES:-dark}; do
   # Mockup 90: Settings › Server while the members follow the move.
   shot "move-card-$theme" --demo --unlocked --tab settings --page server --menu move-card --theme $theme
   shot "move-card-all-$theme" --demo --unlocked --tab settings --page server --menu move-card-all --theme $theme
+  # Mockup 97 (D-304): Settings › Logs.
+  shot "logs-$theme" --demo --unlocked --tab settings --page logs --theme $theme
+  shot "logs-picked-$theme" --demo --unlocked --menu logs-picked --theme $theme
+  shot "logs-server-$theme" --demo --unlocked --menu logs-server --theme $theme
+  shot "logs-toast-$theme" --demo --unlocked --menu logs-toast --theme $theme
   # Mockup 93 (D-300): data moved on the same machine, copies on the local network.
   shot "storage93-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-93 --theme $theme
   shot "storage93-moving-$theme" --demo --unlocked --tab settings --page org-backups --menu storage-moving --theme $theme

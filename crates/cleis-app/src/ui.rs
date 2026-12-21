@@ -2818,6 +2818,54 @@ impl crate::app::CleisApp {
 
 /// Health and Activity (D-184, mockup 55d): Settings' frame, a list on the left (what to show)
 /// and the page in the middle.
+/// The same frame, its body not scrolling: a list in it scrolls itself (a uniform list).
+pub fn tool_frame_fixed(id: &'static str, t: &Tokens, nav: Div, body: impl IntoElement) -> Div {
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-nav")))
+                .w(px(220.))
+                .flex_none()
+                .h_full()
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+                .bg(t.surface)
+                .border_r_1()
+                .border_color(t.line)
+                .p(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(nav),
+        )
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .px(px(32.))
+                .py(px(24.))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(1100.))
+                        .mx_auto()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(body),
+                ),
+        )
+}
+
 pub fn tool_frame(
     id: &'static str,
     s: &crate::app::Session,

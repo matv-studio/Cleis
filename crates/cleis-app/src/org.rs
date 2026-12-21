@@ -408,6 +408,7 @@ impl Conn {
 }
 
 /// What a sync brought back.
+#[allow(clippy::large_enum_variant)]
 pub enum Outcome {
     /// D-181: the organization moved; its new place (`host:port`).
     Moved(String),
@@ -419,6 +420,8 @@ pub enum Outcome {
         state: Box<State>,
         /// Changes the server refused (`(kind, id)`): the server's version comes back.
         refused: Vec<(String, String)>,
+        /// Why (Seamline 0.5.8), in the same order; empty with an older server.
+        refused_why: Vec<String>,
         /// Mockup 62: the server's addresses (`None`: it gave none), those that did not answer.
         addresses: Option<Vec<String>>,
         unreached: Vec<String>,
@@ -476,9 +479,11 @@ pub fn sync_job(
             });
         }
         let mut refused = vec![];
+        let mut refused_why = vec![];
         if !push.rows.is_empty() || !push.purged.is_empty() {
             let r: PushReply = conn.call("/v1/push", &push)?;
             refused = r.refused;
+            refused_why = r.refused_why;
         }
         let mut changes = Changes {
             seq: since,
@@ -532,6 +537,7 @@ pub fn sync_job(
             more,
             state: Box::new(state),
             refused,
+            refused_why,
             addresses,
             unreached: vec![],
         })
@@ -1791,6 +1797,7 @@ impl CleisApp {
                 more,
                 state,
                 refused,
+                refused_why,
                 addresses,
                 unreached,
             } => {
@@ -1931,6 +1938,25 @@ impl CleisApp {
                         }
                         .into(),
                     );
+                    // Mockup 97: with each row and why (Seamline 0.5.8), in this computer's log.
+                    if let Some(msg) = s.toast.clone() {
+                        let detail: Vec<String> = refused
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (k, id))| match refused_why.get(i) {
+                                Some(w) => format!("{k}/{id}: {w}"),
+                                None => format!("{k}/{id}"),
+                            })
+                            .collect();
+                        let org = o.m.name.clone();
+                        s.client_log.add(
+                            crate::client_log::Level::Error,
+                            "Sync",
+                            &msg,
+                            &detail.join("\n"),
+                            &org,
+                        );
+                    }
                 }
                 apply_state(s, *state, &changes);
                 // S-13 (mockup 91): the move of this organization out of the vault file.
@@ -2079,11 +2105,23 @@ impl CleisApp {
                 s.toast = Some(crate::trf!("Removed from {}", name).into());
             }
             Outcome::Failed(e) => {
-                o.error = Some(e);
+                let changed = o.error.as_ref() != Some(&e);
+                o.error = Some(e.clone());
                 if let Some(c) = o.code.as_mut() {
                     c.busy = false;
                 }
                 let key = o.m.key();
+                let org = o.m.name.clone();
+                // Mockup 97: a sync that failed, in this computer's log (once per new reason).
+                if changed {
+                    s.client_log.add(
+                        crate::client_log::Level::Error,
+                        "Sync",
+                        &crate::i18n::tr_owned("Not synced"),
+                        &e,
+                        &org,
+                    );
+                }
                 crate::screens::leave_disk::unreached(s, &key);
             }
         }

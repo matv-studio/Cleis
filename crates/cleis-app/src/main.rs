@@ -254,6 +254,7 @@ fn main() {
                             }
                             cleis_app::demo::library(s);
                             cleis_app::demo::leaks(s);
+                            cleis_app::demo::logs(s);
                             if !no_org {
                                 cleis_app::demo::billing(s);
                             }
@@ -452,6 +453,7 @@ fn main() {
                                     "files" => "Library files",
                                     "org-stack" => cleis_app::screens::settings::ORG_STACK,
                                     "billing" => "Billing",
+                                    "logs" => cleis_app::screens::logs::PAGE,
                                     _ => "Preferences",
                                 };
                                 if p == "server-here"

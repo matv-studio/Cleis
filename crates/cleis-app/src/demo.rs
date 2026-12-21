@@ -5189,3 +5189,151 @@ pub fn leaks(s: &mut crate::app::Session) {
     }
     s.leaks.at = Some(cleis_core::now() - 120);
 }
+
+/// Mockup 97: this computer's log in the demo (fictional messages).
+pub fn logs(s: &mut crate::app::Session) {
+    use crate::client_log::Level;
+    let now = cleis_core::now();
+    let l = &mut s.client_log;
+    let org = "Example Studio";
+    l.add_at(
+        now - 2 * 86_400,
+        Level::Info,
+        "Updates",
+        "Cleis 0.5.5 installed",
+        "",
+        "",
+    );
+    l.add_at(
+        now - 86_400 - 3_600,
+        Level::Done,
+        "Backup",
+        "Backed up · 24.8 MB",
+        "",
+        "",
+    );
+    l.add_at(
+        now - 9_000,
+        Level::Warning,
+        "Organization",
+        "Moving local data to server: 12 changes sent",
+        "",
+        org,
+    );
+    l.add_at(
+        now - 7_200,
+        Level::Info,
+        "Sync",
+        "Synced · 312 rows",
+        "",
+        org,
+    );
+    l.add_at(
+        now - 5_400,
+        Level::Done,
+        "Backup",
+        "Backed up · 24.8 MB",
+        "",
+        "",
+    );
+    l.add_at(
+        now - 4_000,
+        Level::Warning,
+        "Accounts",
+        "Outlook: 2 events not written (read only calendar)",
+        "",
+        "",
+    );
+    for i in 0..6 {
+        l.add_at(
+            now - 3_000 + i * 60,
+            Level::Error,
+            "Accounts",
+            "lea@example-studio.com: login.microsoftonline.com not reached",
+            "io: unknown host (os error 11001)",
+            "",
+        );
+    }
+    l.add_at(
+        now - 1_800,
+        Level::Info,
+        "Organization",
+        "Example Studio: server updated to 0.5.8",
+        "",
+        org,
+    );
+    for i in 0..14 {
+        l.add_at(
+            now - 1_200 + i * 40,
+            Level::Error,
+            "Sync",
+            "1 change not taken by the server (label colours): its copy put back",
+            "clabel/5f0c4e2a-0000-7000-8000-00000000e21a: old key generation (sent 3, server 4)",
+            org,
+        );
+    }
+}
+
+/// Mockup 97: the server's log in the demo.
+pub fn server_log() -> crate::client_log::ClientLog {
+    use cleis_core::org::{ServerLogLine, ServerLogs};
+    let now = cleis_core::now();
+    let line = |ago: i64, level: &str, source: &str, message: &str, detail: &str, member: &str| {
+        ServerLogLine {
+            at: now - ago,
+            level: level.into(),
+            source: source.into(),
+            message: message.into(),
+            detail: detail.into(),
+            member: member.into(),
+        }
+    };
+    let mut lines = vec![
+        line(60, "info", "Server", "Started · 0.5.8", "", ""),
+        line(
+            120,
+            "info",
+            "Admin",
+            "member-purge: 2 removed member(s) erased (sam@example-studio.com)",
+            "",
+            "",
+        ),
+        line(1_900, "info", "Update", "0.5.7 → 0.5.8", "", "Lea Martin"),
+        line(
+            5_400,
+            "done",
+            "Backup",
+            "Automatic backup · 24.8 MB",
+            "",
+            "",
+        ),
+        line(
+            7_000,
+            "warning",
+            "Join",
+            "Invitation refused: this vault already belongs to the organization",
+            "sam@example-studio.com",
+            "Sam",
+        ),
+        line(
+            86_400,
+            "warning",
+            "Copies",
+            "Copy to nas.example-studio.lan failed",
+            "connection refused",
+            "",
+        ),
+    ];
+    for i in 0..14 {
+        lines.push(line(
+            1_200 - i * 40,
+            "error",
+            "Push",
+            "1 row(s) refused",
+            "clabel/5f0c4e2a-0000-7000-8000-00000000e21a: old key generation (sent 3, server 4)",
+            "Lea Martin",
+        ));
+    }
+    lines.sort_by_key(|a| std::cmp::Reverse(a.at));
+    crate::screens::logs::group_server(ServerLogs { lines })
+}

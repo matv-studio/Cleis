@@ -30,6 +30,10 @@ pub struct Scrolls {
     pub contacts: UniformListScrollHandle,
     /// The contacts' cards.
     pub cards: UniformListScrollHandle,
+    /// The Activity tab's events (21/12/2026, as the contacts).
+    pub activity: UniformListScrollHandle,
+    /// Settings › Logs (mockup 97).
+    pub logs: UniformListScrollHandle,
 }
 
 impl Scrolls {

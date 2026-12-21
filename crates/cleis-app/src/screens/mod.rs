@@ -40,6 +40,7 @@ pub mod lib_history;
 pub mod lib_table;
 pub mod lib_tasks;
 pub mod library;
+pub mod logs;
 pub mod main;
 pub mod media_view;
 pub mod org;

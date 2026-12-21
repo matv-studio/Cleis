@@ -789,7 +789,7 @@ pub fn members(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .unwrap_or_else(|| id.to_owned())
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
-    let mut table = div().flex().flex_col().child(
+    let mut table = div().flex_1().min_h_0().flex().flex_col().child(
         cols(div())
             .h(px(32.))
             .border_b_1()
@@ -2190,8 +2190,9 @@ pub fn encryption(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return head(t, "Encryption");
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(4.));
-    let mut table = div().flex().flex_col().child(
+    let mut table = div().flex_1().min_h_0().flex().flex_col().child(
         cols(div())
+            .flex_none()
             .h(px(32.))
             .border_b_1()
             .border_color(t.line)
@@ -3952,8 +3953,9 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .text_ellipsis()
             .whitespace_nowrap()
     };
-    let mut table = div().flex().flex_col().child(
+    let mut table = div().flex_1().min_h_0().flex().flex_col().child(
         cols(div())
+            .flex_none()
             .h(px(32.))
             .border_b_1()
             .border_color(t.line)
@@ -3972,103 +3974,64 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .as_ref()
         .map(|p| p.events.as_slice())
         .unwrap_or_default();
-    let mut shown = 0;
-    for e in events {
-        let detail = o.open_detail(e);
-        let item = match &detail {
-            Some(d) if d.field.is_empty() => d.item.clone(),
-            Some(d) => format!("{} · {}", d.item, crate::i18n::tr_owned(&d.field)),
-            None if !e.note.is_empty() => e.note.clone(),
-            None => "—".into(),
-        };
-        let who = e.member.map(|m| o.member_name(m)).unwrap_or_default();
-        let space = e.space.map_or("—".into(), |x| o.space_name(x));
-        if !q.is_empty() {
-            let hay = cleis_core::text::fold(&format!(
-                "{who} {item} {space} {} {}",
-                e.device,
-                tr(e.action.label())
-            ));
-            if !hay.contains(&q) {
-                continue;
-            }
-        }
-        shown += 1;
-        let tone = match e.action {
-            Action::Filled => Tone::Auto,
-            Action::Edited
-            | Action::MemberChanged
-            | Action::RolesChanged
-            | Action::PolicyChanged => Tone::Set,
-            Action::Created | Action::Joined | Action::SpaceCreated => Tone::Ok,
-            Action::Deleted | Action::Erased | Action::Revoked => Tone::Danger,
-            Action::Exported | Action::SpaceReencrypted | Action::KeyRotated => Tone::Warn,
-            _ => Tone::Neutral,
-        };
-        // Audit of 09/12 (point 29): a line opens what it is about, when it is still here.
-        let target = e
-            .item
-            .as_deref()
-            .and_then(|x| x.split_once('/'))
-            .and_then(|(k, id)| {
-                let u: uuid::Uuid = id.parse().ok()?;
-                match k {
-                    "entry" => s
-                        .entries
-                        .iter()
-                        .any(|x| x.id.0 == u)
-                        .then_some(LogTarget::Entry(cleis_core::EntryId(u))),
-                    "contact" => s
-                        .contacts
-                        .iter()
-                        .any(|x| x.id.0 == u)
-                        .then_some(LogTarget::Contact(cleis_core::ContactId(u))),
-                    _ => None,
-                }
-            });
-        table = table.child(
-            cols(div())
-                .id(SharedString::from(format!("log-{}", e.seq)))
-                .h(px(34.))
-                .border_b_1()
-                .border_color(t.line)
-                .when_some(target, |d, target| {
-                    d.cursor_pointer()
-                        .hover(|d| d.bg(t.surface_hover))
-                        .tooltip(tip(tr("Open")))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_log_target(target, window, cx)
-                        }))
-                })
-                .child(
-                    col(div(), 170., 140.)
-                        .text_color(t.text_muted)
-                        .child(crate::format::when(e.at, cleis_core::now())),
-                )
-                .child(col(div(), 170., 100.).child(who))
-                .child(div().w(px(130.)).flex_none().flex().child(chip(
-                    t,
-                    tone,
-                    tr(e.action.label()),
-                    false,
-                )))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(ITEM_MIN))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(item),
-                )
-                .child(col(div(), 140., 80.).text_color(t.text_muted).child(space))
-                .child(
-                    col(div(), 220., 110.)
-                        .text_color(t.text_muted)
-                        .child(e.device.clone()),
-                ),
-        );
-    }
+    // 21/12/2026: only the rows in sight are drawn (as in Contacts); the search reads every
+    // event only while something is typed.
+    let idx: Vec<usize> = if q.is_empty() {
+        (0..events.len()).collect()
+    } else {
+        events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                let detail = o.open_detail(e);
+                let item = match &detail {
+                    Some(d) if d.field.is_empty() => d.item.clone(),
+                    Some(d) => format!("{} · {}", d.item, crate::i18n::tr_owned(&d.field)),
+                    None => e.note.clone(),
+                };
+                let who = e.member.map(|m| o.member_name(m)).unwrap_or_default();
+                let space = e.space.map_or(String::new(), |x| o.space_name(x));
+                cleis_core::text::fold(&format!(
+                    "{who} {item} {space} {} {}",
+                    e.device,
+                    tr(e.action.label())
+                ))
+                .contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let shown = idx.len();
+    let idx = Rc::new(idx);
+    let n = idx.len();
+    let list_el = gpui_kit::uniform_list(
+        "log-rows",
+        n,
+        cx.processor(
+            move |this: &mut CleisApp, range: std::ops::Range<usize>, _window, cx| {
+                let t = this.tokens(cx).clone();
+                let crate::app::Phase::Main(s) = &this.phase else {
+                    return vec![];
+                };
+                let Some(o) = s.org.as_ref() else {
+                    return vec![];
+                };
+                let Some(events) = o.ui.log.as_ref().map(|p| p.events.as_slice()) else {
+                    return vec![];
+                };
+                range
+                    .filter_map(|r| idx.get(r))
+                    .filter_map(|i| events.get(*i))
+                    .map(|e| activity_row(s, o, e, &t, cx))
+                    .collect()
+            },
+        ),
+    )
+    .track_scroll(&s.scrolls.activity)
+    .flex_1();
+    table = table.child(div().flex_1().min_h_0().flex().flex_col().child(
+        crate::scroll::uniform_area(&s.scrolls.activity, list_el, t, cx),
+    ));
     if events.is_empty() {
         table = table.child(
             div()
@@ -4132,6 +4095,8 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         )
         .child(crate::trf!("Kept {}", keep));
     let body = div()
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .gap(px(16.))
@@ -4139,11 +4104,127 @@ pub fn activity(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .child(
             crate::ui::section(t)
                 .p_0()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
                 .overflow_hidden()
-                .child(div().id("log-table").child(table)),
+                .child(
+                    div()
+                        .id("log-table")
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(table),
+                ),
         )
         .child(status);
-    crate::ui::tool_frame("log-page", s, t, nav, body, cx)
+    crate::ui::tool_frame_fixed("log-page", t, nav, body)
+}
+
+/// A line of the Activity tab (drawn only when in sight, 21/12/2026).
+fn activity_row(
+    s: &Session,
+    o: &OrgSession,
+    e: &cleis_core::org::Event,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> gpui_kit::AnyElement {
+    let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
+    const ITEM_MIN: f32 = 140.;
+    let col = |d: Div, basis: f32, min: f32| {
+        d.flex_basis(px(basis))
+            .flex_shrink(1.)
+            .min_w(px(min))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+    };
+    let detail = o.open_detail(e);
+    let item = match &detail {
+        Some(d) if d.field.is_empty() => d.item.clone(),
+        Some(d) => format!("{} · {}", d.item, crate::i18n::tr_owned(&d.field)),
+        None if !e.note.is_empty() => e.note.clone(),
+        None => "—".into(),
+    };
+    let who = e.member.map(|m| o.member_name(m)).unwrap_or_default();
+    let space = e.space.map_or("—".into(), |x| o.space_name(x));
+    let tone = match e.action {
+        Action::Filled => Tone::Auto,
+        Action::Edited | Action::MemberChanged | Action::RolesChanged | Action::PolicyChanged => {
+            Tone::Set
+        }
+        Action::Created | Action::Joined | Action::SpaceCreated => Tone::Ok,
+        Action::Deleted | Action::Erased | Action::Revoked => Tone::Danger,
+        Action::Exported | Action::SpaceReencrypted | Action::KeyRotated => Tone::Warn,
+        _ => Tone::Neutral,
+    };
+    // Audit of 09/12 (point 29): a line opens what it is about, when it is still here.
+    let target = e
+        .item
+        .as_deref()
+        .and_then(|x| x.split_once('/'))
+        .and_then(|(k, id)| {
+            let u: uuid::Uuid = id.parse().ok()?;
+            match k {
+                "entry" => s
+                    .entries
+                    .iter()
+                    .any(|x| x.id.0 == u)
+                    .then_some(LogTarget::Entry(cleis_core::EntryId(u))),
+                "contact" => s
+                    .contacts
+                    .iter()
+                    .any(|x| x.id.0 == u)
+                    .then_some(LogTarget::Contact(cleis_core::ContactId(u))),
+                _ => None,
+            }
+        });
+    cols(div())
+        .id(SharedString::from(format!("log-{}", e.seq)))
+        .h(px(34.))
+        .border_b_1()
+        .border_color(t.line)
+        .when_some(target, |d, target| {
+            d.cursor_pointer()
+                .hover(|d| d.bg(t.surface_hover))
+                .tooltip(tip(tr("Open")))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.open_log_target(target, window, cx)
+                    }),
+                )
+        })
+        .child(
+            col(div(), 170., 140.)
+                .text_color(t.text_muted)
+                .child(crate::format::when(e.at, cleis_core::now())),
+        )
+        .child(col(div(), 170., 100.).child(who))
+        .child(div().w(px(130.)).flex_none().flex().child(chip(
+            t,
+            tone,
+            tr(e.action.label()),
+            false,
+        )))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(ITEM_MIN))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(item),
+        )
+        .child(col(div(), 140., 80.).text_color(t.text_muted).child(space))
+        .child(
+            col(div(), 220., 110.)
+                .text_color(t.text_muted)
+                .child(e.device.clone()),
+        )
+        .w_full()
+        .into_any_element()
 }
 
 // ---------- Dialogs ----------
@@ -6720,6 +6801,46 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 s.tab = crate::app::Tab::Settings;
             }
         }
+        // Mockup 97: Settings › Logs, two lines picked (Shift), the server's log, the bar's
+        // message with its count.
+        "logs-picked" | "logs-server" | "logs-toast" => {
+            if let Some(s) = app.session() {
+                s.tab = crate::app::Tab::Settings;
+                s.settings_page = super::logs::PAGE;
+            }
+            if m == "logs-server" {
+                app.logs_tab(true, cx);
+            }
+            if m == "logs-picked" || m == "logs-server" {
+                let keys: Vec<String> = app
+                    .session()
+                    .map(|s| {
+                        let l = if m == "logs-server" {
+                            s.logs.server_lines.as_ref().map(|l| l.lines.clone())
+                        } else {
+                            Some(s.client_log.lines.clone())
+                        };
+                        l.unwrap_or_default().iter().map(|l| l.key()).collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(k) = keys.first() {
+                    app.logs_pick(k, false, false, cx);
+                }
+                if m == "logs-picked"
+                    && let Some(k) = keys.get(2)
+                {
+                    app.logs_pick(k, true, false, cx);
+                }
+            }
+            if m == "logs-toast" {
+                let msg = app
+                    .session()
+                    .and_then(|s| s.client_log.lines.first().map(|l| l.message.clone()));
+                if let Some(msg) = msg {
+                    app.toast_for(msg, 3_600, cx);
+                }
+            }
+        }
         // 21/12/2026: the organization moving its data to its server, its card in its place.
         "leave-disk" | "leave-disk-personal" => {
             if let Some(s) = app.session()
@@ -8543,8 +8664,9 @@ pub fn devices_section(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> O
     // D-183: the columns of the vault's table above (margins, widths).
     use super::devices::{DEV_ACTION, DEV_ACTIVE, DEV_SECOND};
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(20.));
-    let mut table = div().flex().flex_col().child(
+    let mut table = div().flex_1().min_h_0().flex().flex_col().child(
         cols(div())
+            .flex_none()
             .h(px(32.))
             .border_b_1()
             .border_color(t.line)
@@ -8917,8 +9039,9 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         return head(t, "Spaces");
     };
     let cols = |d: Div| d.flex().items_center().gap(px(12.)).px(px(16.));
-    let mut table = div().flex().flex_col().child(
+    let mut table = div().flex_1().min_h_0().flex().flex_col().child(
         cols(div())
+            .flex_none()
             .h(px(32.))
             .border_b_1()
             .border_color(t.line)

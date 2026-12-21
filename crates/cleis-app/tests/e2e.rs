@@ -20842,3 +20842,87 @@ fn walk(root: &std::path::Path) -> Vec<String> {
     go(root, root, &mut out);
     out.iter().map(|f| format!("/{f}")).collect()
 }
+
+/// Mockup 97: the bar's messages kept in Settings › Logs; a message that comes back is one line
+/// with its count, Details opens it, Shift+click picks a run, Copy copies it, Ignore clears the
+/// count of errors.
+#[gpui_kit::test]
+fn logs_kept_picked_copied_and_ignored(cx: &mut TestAppContext) {
+    use cleis_app::client_log::Level;
+    let (_dir, h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let now = cleis_core::now();
+        s.client_log
+            .add_at(now - 600, Level::Info, "Sync", "Synced · 3 rows", "", "");
+        s.client_log.add_at(
+            now - 300,
+            Level::Warning,
+            "Accounts",
+            "Outlook: 1 event not written",
+            "",
+            "",
+        );
+    });
+    let msg = "1 change not taken by the server (label colours): its copy put back";
+    for _ in 0..3 {
+        app.update(cx, |a, cx| a.toast_for(msg, 60, cx));
+        act(cx, h, |_, _| {});
+        // Within 3 s the same message is one (a refusal logged with its details first): the
+        // line is made older.
+        app.update(cx, |a, _| {
+            if let Phase::Main(s) = &mut a.phase {
+                s.toast = None;
+                if let Some(l) = s.client_log.lines.first_mut() {
+                    l.last -= 10;
+                }
+            }
+        });
+        act(cx, h, |_, _| {});
+    }
+    let (count, level) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let l = s.client_log.line_of(msg).expect("logged");
+        (l.count, l.level)
+    });
+    assert_eq!(count, 3, "one line, its count");
+    assert_eq!(level, Level::Error);
+    // Details, from the bar.
+    app.update(cx, |a, cx| a.toast_for(msg, 60, cx));
+    act(cx, h, |_, _| {});
+    assert!(window_has(cx, h, "toast-times"), "×4 in the bar");
+    act(cx, h, |w, cx| w.click("toast-details", cx));
+    assert!(window_has(cx, h, "logs-page"));
+    assert!(window_has(cx, h, "logs-detail"), "its line open");
+    assert!(
+        window_has(cx, h, "set-logs-unseen"),
+        "an error not reviewed"
+    );
+    // A run: the first line, then Shift on the third.
+    act(cx, h, |w, cx| w.click("logs-row-0", cx));
+    act(cx, h, |w, cx| {
+        w.click_with_modifiers("logs-row-2", gpui_kit::Modifiers::shift(), cx)
+    });
+    let picked = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.logs.selected.len()
+    });
+    assert_eq!(picked, 3);
+    act(cx, h, |w, cx| w.click("logs-copy", cx));
+    let clip = cx
+        .update(|cx| cx.read_from_clipboard().and_then(|c| c.text()))
+        .unwrap_or_default();
+    assert!(clip.contains(msg) && clip.contains("Outlook: 1 event not written"));
+    assert!(clip.contains("Synced · 3 rows"));
+    // Reviewed: the count at the bottom of the navigation goes.
+    act(cx, h, |w, cx| w.click("logs-row-0", cx));
+    act(cx, h, |w, cx| w.click("logs-ignore", cx));
+    assert!(!window_has(cx, h, "set-logs-unseen"), "reviewed");
+    let ignored = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.client_log.line_of(msg).is_some_and(|l| l.ignored)
+    });
+    assert!(ignored);
+}

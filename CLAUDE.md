@@ -1024,4 +1024,10 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `stack_dir::plan_where` (espaces de l'organisation), jamais `plan_full` (sans les organisations
   volatiles). Essais : `stand_in` posé (sinon rien ne part avec `no_shortcuts`), `r.read = None`
   pour relire l'index tout de suite ; essai `organization_stack_kept_by_its_server`.
-
+- Journaux (D-304) : `s.client_log.add(niveau, source, message, détail, organisation)` ;
+  les messages de la barre y entrent seuls (`log_toast`, appelé par `toast_for` et
+  `watch_toast`) ; un même message dans les 3 s n'est pas compté deux fois (ligne écrite avant
+  avec ses détails). Page `screens/logs.rs`, dessinée hors du défilement des réglages ; démo
+  `--page logs`, `--menu logs-picked|logs-server|logs-toast` ; essai
+  `logs_kept_picked_copied_and_ignored`. Liste longue d'un onglet : table en `flex_1().min_h_0()`
+  autour de l'`uniform_list` (sinon hauteur nulle, rien ne s'affiche).

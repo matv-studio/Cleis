@@ -227,6 +227,8 @@ pub fn page(
         "Server" | "Organization" => super::org::server(s, t, cx),
         "Billing" => super::bill_rates::settings_page(s, t, cx),
         "Add an organization" => super::org::join_page(s, t, cx),
+        // Drawn outside the scrolling body (below).
+        super::logs::PAGE => div(),
         _ => merged([
             preferences(s, &s.prefs, s.pref_menu, t, cx).children(updates),
             navigation_page(s, &s.prefs, t, cx),
@@ -369,6 +371,71 @@ pub fn page(
                     cx.notify();
                 }))
                 .test_support(),
+        );
+    }
+    // Mockup 97: Logs at the bottom of the navigation, below a line, with its count of
+    // errors not reviewed (24 h).
+    {
+        let active = current_page == super::logs::PAGE;
+        let unseen = s.client_log.unseen_errors(cleis_core::now());
+        nav = nav
+            .child(div().flex_1().min_h(px(12.)))
+            .child(div().mx(px(2.)).my(px(6.)).h(px(1.)).bg(t.line))
+            .child(
+                div()
+                    .id("set-Logs")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(CONTROL_MD)
+                    .flex_none()
+                    .px(px(8.))
+                    .rounded(RADIUS_MD)
+                    .cursor_pointer()
+                    .text_color(if active { t.accent_text } else { t.text_muted })
+                    .when(active, |d| d.bg(t.accent_soft))
+                    .hover(|d| d.bg(t.surface_hover))
+                    .child(icon(
+                        "note",
+                        16.,
+                        if active { t.accent_text } else { t.text_muted },
+                    ))
+                    .child(tr("Logs"))
+                    .when(unseen > 0, |d| {
+                        d.child(
+                            div()
+                                .id("set-logs-unseen")
+                                .ml_auto()
+                                .px(px(6.))
+                                .rounded(px(8.))
+                                .bg(t.danger_bg)
+                                .text_color(t.danger_text)
+                                .text_size(TEXT_XS)
+                                .font_weight(W_MEDIUM)
+                                .child(unseen.to_string())
+                                .test_support(),
+                        )
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.go_to_page(super::logs::PAGE, cx);
+                    }))
+                    .test_support(),
+            );
+    }
+    // Mockup 97: the logs fill the page, their list scrolling by itself.
+    if current_page == super::logs::PAGE {
+        return div().flex_1().min_h_0().flex().child(nav).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .pl(px(24.))
+                .pr(px(16.))
+                .pb(px(16.))
+                .pt(px(20.))
+                .child(super::logs::page(s, t, cx)),
         );
     }
     div()

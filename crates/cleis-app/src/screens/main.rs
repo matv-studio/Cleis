@@ -39,6 +39,7 @@ pub fn render(
     app.ensure_editor(window, cx);
     app.ensure_contact_editor(window, cx);
     app.ensure_org_inputs(window, cx);
+    app.ensure_logs_input(window, cx);
     app.ensure_sending(window, cx);
     app.ensure_mailbox_inputs(window, cx);
     app.ensure_billing(window, cx);
@@ -508,6 +509,20 @@ pub fn render(
                         Some((head, tail)) if tail.contains("Ctrl+Z") => (head.to_owned(), true),
                         _ => (msg.to_string(), false),
                     };
+                    // Mockup 97: a message that came back shows its count; an error or a
+                    // warning opens its line in Settings › Logs.
+                    let logged = s.client_log.line_of(&msg).map(|l| {
+                        (
+                            l.count,
+                            matches!(
+                                l.level,
+                                crate::client_log::Level::Error | crate::client_log::Level::Warning
+                            ),
+                        )
+                    });
+                    let times = logged.map(|(n, _)| n).filter(|n| *n > 1);
+                    let details = logged.is_some_and(|(_, bad)| bad);
+                    let msg_for = msg.to_string();
                     d.child(
                         div()
                             .absolute()
@@ -545,6 +560,29 @@ pub fn render(
                                             ))
                                         })
                                         .child(text)
+                                        .when_some(times, |d, n| {
+                                            d.child(
+                                                div()
+                                                    .id("toast-times")
+                                                    .opacity(0.7)
+                                                    .child(format!("×{n}"))
+                                                    .test_support(),
+                                            )
+                                        })
+                                        .when(details, |d| {
+                                            d.child(
+                                                div()
+                                                    .id("toast-details")
+                                                    .cursor_pointer()
+                                                    .text_color(t.accent_text)
+                                                    .hover(|d| d.underline())
+                                                    .child(tr("Details"))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.logs_open_message(&msg_for, cx)
+                                                    }))
+                                                    .test_support(),
+                                            )
+                                        })
                                         .when(undo, |d| {
                                             d.child(
                                                 div()
