@@ -4018,3 +4018,148 @@ fn organization_stack_kept_by_its_server(cx: &mut TestAppContext) {
     let t = std::fs::read_to_string(find("Brief v2.md").unwrap()).unwrap();
     assert!(t.contains("Shoot on Tuesday"), "{t}");
 }
+
+/// Audit of 22/12/2026: a space re-encrypted with the pieces of its files, while another member
+/// changes something in it: nothing is lost, everything opens under the new key. A space made
+/// while the server does not answer waits for it, with what was put in it.
+#[gpui_kit::test]
+fn space_reencrypted_with_its_files_and_made_offline(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let general = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("General".into(), cx))
+        .unwrap();
+    sync(cx, &lea);
+
+    // Hugo invited and joining.
+    act(cx, lh, |w, cx| w.click("tab-Settings", cx));
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+
+    // An item, and a file of two pieces.
+    let file = cleis_core::PageId::new();
+    let bytes = |n: u8| vec![n; 1 << 20];
+    let item = lea.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let mut e = cleis_core::Entry::new(general, "Figma");
+        e.username = "before".into();
+        s.vault.put_entry(&e).unwrap();
+        let k = s.vault.blob_key(general).unwrap();
+        for n in 0..2u32 {
+            let sealed = k.seal(file, n, &bytes(n as u8 + 1)).unwrap();
+            s.vault.put_sealed_blob(general, file, n, &sealed).unwrap();
+        }
+        e
+    });
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    assert!(session(cx, &hugo, |s| s
+        .entries
+        .iter()
+        .any(|e| e.id == item.id)));
+    assert!(session(cx, &hugo, |s| s
+        .vault
+        .is_volatile_org(&s.org.as_ref().unwrap().m.key())));
+
+    // Hugo changes the item; before it is sent, Lea re-encrypts the space.
+    hugo.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let mut e = item.clone();
+        e.username = "changed by Hugo".into();
+        s.vault.put_entry(&e).unwrap();
+    });
+    let old = session(cx, &lea, |s| {
+        *s.vault.space_key(general).unwrap().as_bytes()
+    });
+    lea.update(cx, |a, cx| {
+        a.org_rekey(general, cleis_core::org::SpaceMode::EndToEnd, cx)
+    });
+    cx.run_until_parked();
+    session(cx, &lea, |s| {
+        assert_eq!(s.toast.as_deref(), Some("Re-encrypted"));
+        assert_ne!(*s.vault.space_key(general).unwrap().as_bytes(), old);
+        assert_eq!(s.vault.pieces_missing(file, 2).unwrap().len(), 2);
+    });
+    for _ in 0..3 {
+        sync(cx, &hugo);
+        sync(cx, &lea);
+    }
+    for app in [&hugo, &lea] {
+        session(cx, app, |s| {
+            assert_ne!(*s.vault.space_key(general).unwrap().as_bytes(), old);
+            let e = s.entries.iter().find(|e| e.id == item.id).expect("there");
+            assert_eq!(e.username, "changed by Hugo");
+            assert!(!s.vault.space_unsent(general).unwrap());
+        });
+    }
+    // The file opens for both, read again on the server.
+    for app in [&hugo, &lea] {
+        let conn = app
+            .update(cx, |a, _| {
+                let k = a.active_org_key().unwrap();
+                a.in_org(&k, |a| a.org_conn())
+            })
+            .flatten()
+            .unwrap();
+        let mut conn = conn;
+        for n in 0..2u32 {
+            let id = format!("{file}.{n}");
+            let got: Vec<cleis_core::org::Row> = conn
+                .call("/v1/pieces", &cleis_core::org::Pieces { ids: vec![id] })
+                .unwrap();
+            session(cx, app, |s| {
+                let k = s.vault.blob_key(general).unwrap();
+                assert!(k.open(file, n, &got[0].sealed).unwrap() == bytes(n as u8 + 1));
+            });
+        }
+    }
+
+    // The server does not answer: the space and what is put in it wait.
+    lea.update(cx, |a, _| {
+        a.session().unwrap().org.as_mut().unwrap().m.address = "127.0.0.1:1".into();
+    });
+    let made = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("Studio".into(), cx))
+        .unwrap();
+    let late = cleis_core::Entry::new(made, "Typed meanwhile");
+    lea.update(cx, |a, _| {
+        a.session().unwrap().vault.put_entry(&late).unwrap()
+    });
+    cx.run_until_parked();
+    sync(cx, &lea);
+    session(cx, &lea, |s| assert_eq!(s.vault.space_len(made), 1, "kept"));
+    lea.update(cx, |a, _| {
+        a.session().unwrap().org.as_mut().unwrap().m.address = addr.clone();
+    });
+    for _ in 0..2 {
+        sync(cx, &lea);
+        cx.run_until_parked();
+    }
+    sync(cx, &hugo);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert!(s.entries.iter().any(|e| e.id == late.id), "sent at last")
+    });
+}

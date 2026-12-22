@@ -619,6 +619,81 @@ pub fn sync_job(
     }
 }
 
+/// Bytes of rows sent at once by a re-encryption (base64 on the way, 32 MiB at most a request).
+const REKEY_PART: usize = 16 << 20;
+
+/// A re-encryption sent: in one request, or (a space with files, a large one) in parts kept
+/// aside by the server until the last one (Seamline 0.5.10, S-19).
+fn rekey_job(
+    mut conn: Conn,
+    mut req: Rekey,
+    r: &cleis_store::Rekeyed,
+) -> (Result<(), String>, Option<String>) {
+    conn.client.timeout = std::time::Duration::from_secs(600);
+    let mut run = || -> Result<(), String> {
+        let bytes: usize = req.rows.iter().map(|x| x.sealed.len()).sum();
+        if conn.folder.is_none() && (!r.blobs.is_empty() || bytes > REKEY_PART) {
+            let mut first = true;
+            let mut part: Vec<Row> = vec![];
+            let mut size = 0usize;
+            let mut send = |conn: &mut Conn, rows: Vec<Row>| -> Result<(), String> {
+                let sent = conn.call::<_, PushReply>(
+                    "/v1/spaces/rekey-rows",
+                    &RekeyRows {
+                        space: r.space,
+                        key_gen: r.key_gen,
+                        first: std::mem::take(&mut first),
+                        rows,
+                    },
+                );
+                match sent {
+                    Ok(_) => Ok(()),
+                    Err(NetError::Api(404 | 405, _)) => {
+                        Err(tr("Update the server first (Seamline 0.5.10)").to_owned())
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            };
+            let mut add = |conn: &mut Conn, x: Row| -> Result<(), String> {
+                if !part.is_empty() && size + x.sealed.len() > REKEY_PART {
+                    size = 0;
+                    send(conn, std::mem::take(&mut part))?;
+                }
+                size += x.sealed.len();
+                part.push(x);
+                Ok(())
+            };
+            for x in std::mem::take(&mut req.rows) {
+                add(&mut conn, x)?;
+            }
+            for ids in r.blobs.chunks(8) {
+                let mut rest = ids.to_vec();
+                while !rest.is_empty() {
+                    let got: Vec<Row> = conn
+                        .call("/v1/pieces", &cleis_core::org::Pieces { ids: rest.clone() })
+                        .map_err(|e| e.to_string())?;
+                    if got.is_empty() {
+                        return Err(tr("The space changed meanwhile; try again.").to_owned());
+                    }
+                    rest.retain(|id| !got.iter().any(|x| &x.id == id));
+                    for x in got {
+                        add(&mut conn, r.piece(x).map_err(|e| e.to_string())?)?;
+                    }
+                }
+            }
+            if !part.is_empty() {
+                send(&mut conn, part)?;
+            }
+            req.staged = true;
+        }
+        conn.call::<_, PushReply>("/v1/spaces/rekey", &req)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    let res = run();
+    (res, conn.client.token.clone())
+}
+
 /// Mockup 62: whether the server answers at `address` with a certificate it trusts (3 s).
 pub fn answers_at(address: &str, trust: &Trust) -> bool {
     let mut c = Client::new(address, trust.clone());
@@ -807,6 +882,8 @@ pub struct OrgSession {
     /// Spaces made here whose creation the server has not answered yet: a sync that does not
     /// list them yet leaves them (and their records) alone (lot 70, 10/12/2026).
     pub making: std::collections::BTreeSet<SpaceId>,
+    /// Spaces made here whose creation the server has not answered yet.
+    pub to_make: Vec<ToMake>,
     /// D-310: spaces made here for a use the organization already has a space for (another
     /// computer made it first): their records go to that one once its key is here.
     pub refused_only: BTreeMap<SpaceId, &'static str>,
@@ -816,6 +893,9 @@ pub struct OrgSession {
     pub admins: std::collections::BTreeSet<SpaceId>,
     /// Where the first of `full` resumes (a pull cut short, D-157).
     pub full_after: Option<(String, String)>,
+    /// The last pull was cut at its memory bound: what the spaces hold is not all here yet.
+    /// Nothing missing is taken for erased meanwhile (mailbox, shared sync).
+    pub partial: bool,
     pub code: Option<CodePrompt>,
     /// The organization's PIN is asked (D-79): its spaces stay closed until it is given.
     pub pin: Option<PinPrompt>,
@@ -1092,10 +1172,12 @@ impl CleisApp {
                 super_key: None,
                 full: vec![],
                 making: Default::default(),
+                to_make: vec![],
                 refused_only: Default::default(),
                 claimed: Default::default(),
                 admins: Default::default(),
                 full_after: None,
+                partial: false,
                 code: None,
                 pin,
                 names: BTreeMap::new(),
@@ -1617,7 +1699,7 @@ impl CleisApp {
             .unwrap_or_default()
     }
 
-    pub(crate) fn org_conn(&self) -> Option<Conn> {
+    pub fn org_conn(&self) -> Option<Conn> {
         let Phase::Main(s) = &self.phase else {
             return None;
         };
@@ -1683,7 +1765,7 @@ impl CleisApp {
         }
         o.again && since >= 1
             || since >= SYNC_EVERY_SECS
-            || since >= 2 && s.vault.org_dirty(&o.m.key()).is_ok_and(|d| !d.is_empty())
+            || since >= 2 && s.vault.org_has_dirty(&o.m.key()).unwrap_or(false)
     }
 
     /// D-192: whether to open a live wait on the server for the organization shown (signed in,
@@ -1788,10 +1870,20 @@ impl CleisApp {
         // A space just made, not yet on the server (its request still on its way): its records
         // wait for the next sync, instead of being refused and put back (lot 70, 10/12/2026).
         let Some(o) = s.org.as_ref() else { return };
-        let known: Option<std::collections::BTreeSet<SpaceId>> = o
-            .state
-            .as_ref()
-            .map(|st| st.spaces.iter().map(|x| x.id).collect());
+        // 22/12/2026 (audit): nor to a space re-encrypted since, whose new key has not come here.
+        let gens: BTreeMap<SpaceId, u32> = s
+            .vault
+            .org_spaces(&key)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let known: Option<std::collections::BTreeSet<SpaceId>> = o.state.as_ref().map(|st| {
+            st.spaces
+                .iter()
+                .filter(|x| gens.get(&x.id) == Some(&x.key_gen))
+                .map(|x| x.id)
+                .collect()
+        });
         let mut rows = s.vault.org_dirty(&key).unwrap_or_default();
         if let Some(k) = &known {
             rows.retain(|r| k.contains(&r.space));
@@ -1878,6 +1970,7 @@ impl CleisApp {
                 // The spaces sent whole are done (or resumed below from `full_rest`).
                 o.full.retain(|x| !sent_full.contains(x));
                 o.full_after = None;
+                o.partial = more;
                 // D-157: the rest of a pull cut at its memory bound, at once.
                 if more {
                     o.again = true;
@@ -1962,6 +2055,21 @@ impl CleisApp {
                 // A push holds 16 MiB at most (a file's pieces, D-157): the rest goes at once.
                 if s.vault.org_has_dirty(&key).unwrap_or(false) {
                     o.again = true;
+                }
+                // 22/12/2026 (audit): the space was re-encrypted meanwhile: what this member
+                // changed is not lost, it goes again under the new key, once it has come.
+                let (waiting, refused): (Vec<_>, Vec<_>) = refused
+                    .into_iter()
+                    .enumerate()
+                    .partition(|(i, _)| refused_why.get(*i).is_some_and(|w| old_key(w)));
+                let refused_why: Vec<String> = refused
+                    .iter()
+                    .filter_map(|(i, _)| refused_why.get(*i).cloned())
+                    .collect();
+                let refused: Vec<(String, String)> = refused.into_iter().map(|x| x.1).collect();
+                if !waiting.is_empty() {
+                    let ids: Vec<(String, String)> = waiting.into_iter().map(|x| x.1).collect();
+                    let _ = s.vault.org_keep_unsent(&ids);
                 }
                 // Audit L-1: what the server refused is put back as the server has it.
                 if !refused.is_empty() {
@@ -2221,6 +2329,7 @@ impl CleisApp {
     /// Keys this app can hand on: spaces given to members who have no key yet, the organization
     /// key for new admins, the organization key itself for its first admin.
     fn org_followups(&mut self, cx: &mut Context<Self>) {
+        self.org_make_spaces(cx);
         self.promote_old_admins(cx);
         self.give_everyones(cx);
         self.claim_spaces(cx);
@@ -3661,74 +3770,212 @@ impl CleisApp {
                 crate::screens::contacts::ContactFilter::Folder(id)
             };
         }
-        self.org_request::<_, PushReply>(
-            "/v1/spaces",
-            req,
-            move |app, r, cx| {
-                // D-310: made elsewhere at the same time: what is in it goes to the other one
-                // at the next sync (`apply_state`), nothing is lost.
-                if let (Err(e), Some(u)) = (&r, only)
-                    && e == ONLY_ONE
-                {
-                    if let Some(o) = app.session().and_then(|s| s.org.as_mut()) {
-                        o.refused_only.insert(id, u);
-                    }
-                    cx.notify();
-                    return;
-                }
-                // Kept as being made until a sync's state lists it (an answer to an earlier sync
-                // may still come without it); refused, it is not being made any more.
-                if r.is_err()
-                    && let Some(o) = app.session().and_then(|s| s.org.as_mut())
-                {
-                    o.making.remove(&id);
-                }
-                if r.is_err()
-                    && let Some(s) = app.session()
-                {
-                    let _ = s.vault.remove_org_space(id);
-                    let _ = crate::sync::reload(s);
-                } else if let Some(s) = app.session() {
-                    if !for_contacts && show {
-                        s.filter = crate::app::Filter::Space(id);
-                        s.refilter();
-                    }
-                    if !grants.is_empty() {
-                        app.org_request::<_, PushReply>(
-                            "/v1/grants",
-                            Grants { wraps: grants },
-                            |_, _, _| {},
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            },
-            cx,
-        );
+        if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
+            o.to_make.push(ToMake {
+                req,
+                grants,
+                only,
+                shown: !for_contacts && show,
+                busy: false,
+                told: false,
+            });
+        }
+        self.org_make_spaces(cx);
         Some(id)
     }
 
-    /// Re-encrypts a space (screen 10): new key, every item sealed again, the key wrapped for
-    /// each member who has the space.
-    pub fn org_rekey(&mut self, space: SpaceId, mode: SpaceMode, cx: &mut Context<Self>) {
+    /// Sends the spaces made here that the server has not taken yet: at once, then after each
+    /// sync. 22/12/2026 (audit): a server that did not answer lost the space and what had been
+    /// put in it; it now waits for it. Refused (a right), it goes away as before.
+    fn org_make_spaces(&mut self, cx: &mut Context<Self>) {
+        let (Some(key), Some(conn)) = (self.active_org_key(), self.org_conn()) else {
+            return;
+        };
+        let Some(o) = self.session().and_then(|s| s.org.as_mut()) else {
+            return;
+        };
+        // Taken after all (its answer was lost on the way).
+        if let Some(st) = &o.state {
+            o.to_make
+                .retain(|m| m.busy || !st.spaces.iter().any(|x| x.id == m.req.id));
+        }
+        let asks: Vec<NewSpace> = o
+            .to_make
+            .iter_mut()
+            .filter(|m| !m.busy)
+            .map(|m| {
+                m.busy = true;
+                m.req.clone()
+            })
+            .collect();
+        for req in asks {
+            let (mut conn, key, id) = (conn.clone(), key.clone(), req.id);
+            let task = cx.background_spawn(async move {
+                let r = conn.call::<_, PushReply>("/v1/spaces", &req);
+                (r, conn.client.token.clone())
+            });
+            cx.spawn(async move |this, cx| {
+                let (r, token) = task.await;
+                this.update(cx, |app, cx| {
+                    app.in_org(&key, |app| app.org_space_made(id, r, token, cx));
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    fn org_space_made(
+        &mut self,
+        id: SpaceId,
+        r: Result<PushReply, NetError>,
+        token: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(s) = self.session() else { return };
-        let Some(o) = s.org.as_ref() else { return };
-        let Some(st) = o.state.as_ref() else { return };
-        let Some(sv) = st.spaces.iter().find(|x| x.id == space) else {
+        let Some(o) = s.org.as_mut() else { return };
+        o.token = token;
+        let Some(at) = o.to_make.iter().position(|m| m.req.id == id) else {
             return;
         };
-        let Some(mut info) = s.spaces.iter().find(|x| x.id == space).cloned() else {
-            self.toast(tr("Sync first: this space's key is not here yet"), cx);
+        let answered = matches!(&r, Err(NetError::Api(..)));
+        if let Err(e) = &r
+            && !answered
+        {
+            // No answer: kept, with what is put in it, and asked again.
+            let m = &mut o.to_make[at];
+            m.busy = false;
+            let first = !std::mem::replace(&mut m.told, true);
+            if first {
+                let e = e.to_string();
+                self.toast_for(e, 6, cx);
+            }
             return;
+        }
+        let m = o.to_make.remove(at);
+        o.again = true;
+        match r {
+            // D-310: made elsewhere at the same time: what is in it goes to the other one
+            // at the next sync (`apply_state`), nothing is lost.
+            Err(e) if e.code() == Some(ONLY_ONE) => {
+                if let Some(u) = m.only {
+                    o.refused_only.insert(id, u);
+                }
+            }
+            // Asked twice: the first answer was lost on the way.
+            Err(NetError::Api(_, e)) if m.told && e.message == "This space already exists." => {
+                self.org_grant_new(m.grants, cx);
+            }
+            // Kept as being made until a sync's state lists it (an answer to an earlier sync
+            // may still come without it); refused, it is not being made any more.
+            Err(e) => {
+                o.making.remove(&id);
+                let _ = s.vault.remove_org_space(id);
+                let _ = crate::sync::reload(s);
+                self.toast_for(e.to_string(), 6, cx);
+            }
+            Ok(_) => {
+                if m.shown {
+                    s.filter = crate::app::Filter::Space(id);
+                    s.refilter();
+                }
+                self.org_grant_new(m.grants, cx);
+            }
+        }
+    }
+
+    /// The key of a space just made, for the other members.
+    fn org_grant_new(&mut self, wraps: Vec<Wrap>, cx: &mut Context<Self>) {
+        if !wraps.is_empty() {
+            self.org_request::<_, PushReply>("/v1/grants", Grants { wraps }, |_, _, _| {}, cx);
+        }
+    }
+
+    /// Re-encrypts a space (screen 10): new key, every item sealed again, the key wrapped for
+    /// each member who has the space. 22/12/2026 (audit): with its files, read on the server and
+    /// sent back in parts; a failure is said.
+    pub fn org_rekey(&mut self, space: SpaceId, mode: SpaceMode, cx: &mut Context<Self>) {
+        let made = self.rekey_request(space, mode);
+        let (req, r, conn, key) = match made {
+            Ok(x) => x,
+            Err(e) => {
+                if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
+                    o.ui.rekeying = false;
+                    o.again = true;
+                }
+                self.toast_for(e, 6, cx);
+                return;
+            }
         };
+        let r = std::sync::Arc::new(r);
+        let r2 = r.clone();
+        let task = cx.background_spawn(async move { rekey_job(conn, req, &r2) });
+        cx.spawn(async move |this, cx| {
+            let (res, token) = task.await;
+            this.update(cx, |app, cx| {
+                app.in_org(&key, |app| {
+                    let Some(s) = app.session() else { return };
+                    if let Some(o) = s.org.as_mut() {
+                        o.token = token;
+                        o.again = true;
+                        o.ui.rekeying = false;
+                    }
+                    if let Err(e) = res {
+                        app.toast_for(e, 8, cx);
+                        return;
+                    }
+                    let _ = s.vault.org_rekeyed(&key, &r);
+                    let _ = crate::sync::reload(s);
+                    let reserve = s.org.as_mut().and_then(|o| {
+                        o.ui.rekey = None;
+                        // The files' pieces, under the new key there.
+                        if !r.blobs.is_empty() {
+                            o.full.push(space);
+                        }
+                        o.ui.reserve_after.take()
+                    });
+                    s.toast = Some(tr("Re-encrypted").into());
+                    if let Some(id) = reserve {
+                        app.org_reserve(id, true, cx);
+                    }
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// What [`CleisApp::org_rekey`] sends, or why it cannot be now.
+    #[allow(clippy::type_complexity)]
+    fn rekey_request(
+        &mut self,
+        space: SpaceId,
+        mode: SpaceMode,
+    ) -> Result<(Rekey, cleis_store::Rekeyed, Conn, String), String> {
+        let later = || tr("Sync first: this space's key is not here yet").to_owned();
+        let conn = self.org_conn().ok_or_else(later)?;
+        let s = self.session().ok_or_else(later)?;
+        let o = s.org.as_ref().ok_or_else(later)?;
+        let st = o.state.as_ref().ok_or_else(later)?;
+        let sv = st.spaces.iter().find(|x| x.id == space).ok_or_else(later)?;
+        let sealed_info = s
+            .vault
+            .space_key(space)
+            .and_then(|k| cleis_store::open_space_info(k, space, &sv.sealed).ok());
+        let mut info = sealed_info.ok_or_else(later)?;
+        if s.vault.space_unsent(space).unwrap_or(false) {
+            return Err(tr("Changes are being sent: try again in a moment").to_owned());
+        }
         info.mode = match mode {
             SpaceMode::Standard => EncryptionMode::Standard,
             SpaceMode::EndToEnd => EncryptionMode::EndToEnd,
         };
-        let Ok(r) = s.vault.org_prepare_rekey(space, &info) else {
-            return;
-        };
+        let r = s
+            .vault
+            .org_prepare_rekey(space, &info, conn.folder.is_some())
+            .map_err(|e| e.to_string())?;
         let public_of = |id: MemberId| {
             st.members
                 .iter()
@@ -3766,31 +4013,10 @@ impl CleisApp {
             },
             recovery_wrapped: wrap_to(&st.org.recovery_public),
             rows: r.rows.clone(),
+            staged: false,
         };
         let key = o.m.key();
-        let r = std::sync::Arc::new(r);
-        self.org_request::<_, PushReply>(
-            "/v1/spaces/rekey",
-            req,
-            move |app, res, cx| {
-                if res.is_ok()
-                    && let Some(s) = app.session()
-                {
-                    let _ = s.vault.org_rekeyed(&key, &r);
-                    let _ = crate::sync::reload(s);
-                    let reserve = s.org.as_mut().and_then(|o| {
-                        o.ui.rekey = None;
-                        o.ui.reserve_after.take()
-                    });
-                    s.toast = Some(tr("Re-encrypted").into());
-                    if let Some(id) = reserve {
-                        app.org_reserve(id, true, cx);
-                    }
-                }
-                cx.notify();
-            },
-            cx,
-        );
+        Ok((req, r, conn, key))
     }
 
     /// Recovery key on: a new key pair, its private half saved to a file chosen by the admin,
@@ -4208,6 +4434,15 @@ impl CleisApp {
 
     /// Copies the server's file, sealed with the backup key, into this computer's backups.
     pub fn org_backup_now(&mut self, cx: &mut Context<Self>) {
+        self.org_backup_then(|_, _, _| {}, cx);
+    }
+
+    /// [`CleisApp::org_backup_now`], then `then` (true: the backup is made).
+    pub fn org_backup_then(
+        &mut self,
+        then: impl FnOnce(&mut CleisApp, bool, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let vault = self.path.clone();
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_ref() else { return };
@@ -4215,6 +4450,7 @@ impl CleisApp {
             Ok(k) => k,
             Err(e) => {
                 s.toast = Some(e.into());
+                then(self, false, cx);
                 cx.notify();
                 return;
             }
@@ -4226,9 +4462,13 @@ impl CleisApp {
             .ok()
             .flatten()
             .flatten();
+        let org = self.active_org_key();
         let Some(mut conn) = self.org_conn() else {
+            then(self, false, cx);
             return;
         };
+        // A large file copied by a NAS before its first byte comes.
+        conn.client.timeout = std::time::Duration::from_secs(600);
         let task = cx.background_spawn(async move {
             let bytes = conn
                 .send("GET", "/v1/backup", None)
@@ -4242,19 +4482,23 @@ impl CleisApp {
             );
             let file = dir.join(&name);
             std::fs::write(&file, &sealed).map_err(|e| e.to_string())?;
+            let mut not_copied = None;
             // A copy at the place chosen (GitHub, SFTP): sealed, like the local one.
             if let Some((place, secret)) = copy {
-                crate::remote::upload(&place.file(&name), &secret, &file, None)
-                    .map_err(|e| crate::trf!("kept here, not copied ({})", e))?;
+                not_copied = crate::remote::upload(&place.file(&name), &secret, &file, None)
+                    .err()
+                    .map(|e| crate::trf!("kept here, not copied ({})", e));
             }
-            Ok::<usize, String>(bytes.len())
+            Ok::<_, String>((bytes.len(), not_copied))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |app, cx| {
+                let made = r.is_ok();
                 app.toast(
                     match r {
-                        Ok(n) => {
+                        Ok((_, Some(e))) => crate::trf!("Not backed up: {}", e),
+                        Ok((n, None)) => {
                             crate::trf!(
                                 "Organization backed up · {}",
                                 crate::format::size(n as u64)
@@ -4264,6 +4508,9 @@ impl CleisApp {
                     },
                     cx,
                 );
+                if let Some(k) = org {
+                    app.in_org(&k, |app| then(app, made, cx));
+                }
             })
             .ok();
         })
@@ -4541,11 +4788,13 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
     let mut keep = vec![];
     for sv in &st.spaces {
         o.making.remove(&sv.id);
-        let Some(w) = &sv.wrapped else { continue };
         if !sv.members.contains(&st.me.id) {
             continue;
         }
+        // 22/12/2026 (audit): still a member, the key for this computer not wrapped yet (the
+        // space just re-encrypted): what is here stays, changes not sent included.
         keep.push(sv.id);
+        let Some(w) = &sv.wrapped else { continue };
         let gen_here = here.get(&sv.id).copied();
         if gen_here != Some(sv.key_gen) || s.vault.space_key(sv.id).is_none() {
             if s.vault
@@ -5031,6 +5280,26 @@ pub fn apply_change(m: &mut MemberView, c: &MemberChange) {
     if let Some(n) = &c.name {
         m.name = n.clone();
     }
+}
+
+/// A space made here, to be created on the server ([`CleisApp::org_make_spaces`]).
+pub struct ToMake {
+    pub req: NewSpace,
+    /// Its key for the other members, given once it is made.
+    pub grants: Vec<Wrap>,
+    /// The use it is the organization's only space for.
+    pub only: Option<&'static str>,
+    /// The Vault shows it once made.
+    pub shown: bool,
+    busy: bool,
+    /// The server did not answer once: said then only.
+    told: bool,
+}
+
+/// Whether the server refused a change only because this computer has not the space's present
+/// key yet (`PushReply::refused_why`).
+fn old_key(why: &str) -> bool {
+    why.starts_with("old key generation") || why.starts_with("no key to this space")
 }
 
 /// What a refused record was, in words (the toast of a push, 21/12/2026).

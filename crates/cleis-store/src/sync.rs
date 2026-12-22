@@ -21,7 +21,13 @@ pub struct SyncReport {
     pub sent: usize,
     /// The other copy did not exist yet: it was created.
     pub created: bool,
+    /// Files left for the next round: a round moves [`FILES_PART`] at most.
+    pub more: bool,
 }
+
+/// What a round reads of the Library's files at most (22/12/2026: they were all read in
+/// memory at every sync).
+const FILES_PART: usize = 32 << 20;
 
 /// What a sync place leaves out (01/12/2026): kinds of records not kept there (the Library's
 /// files, say), and when that was chosen (milliseconds). The choice is written in the place's
@@ -68,10 +74,21 @@ impl LeftOut {
 pub struct FilesPlan {
     /// To write at the place: (name, the space, the sealed piece).
     pub put: Vec<(String, String, Vec<u8>)>,
-    /// To read from the place and keep here: (piece id, space, name).
-    pub get: Vec<(String, String, String)>,
+    /// To read from the place and keep here.
+    pub get: Vec<Listed>,
     /// Names to take away from the place (erased here, or an older content).
     pub drop: Vec<String>,
+}
+
+/// A piece kept beside a place's vault, as its list names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    pub id: String,
+    pub space: String,
+    pub name: String,
+    /// When its content was written (its row's `changed`): the newer content wins. 0 in a
+    /// list written before 0.5.8.
+    pub changed: i64,
 }
 
 impl FilesPlan {
@@ -102,20 +119,33 @@ fn count(conn: &Connection, sql: &str) -> Result<usize> {
 }
 
 /// The list of the pieces kept beside a place's vault (none in a copy without it).
-fn read_index(c: &Connection) -> Result<Vec<(String, String, String)>> {
-    let has: bool = c.query_row(
-        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'files_apart'",
-        [],
-        |r| r.get(0),
-    )?;
-    if !has {
+fn read_index(c: &Connection) -> Result<Vec<Listed>> {
+    let columns: Vec<String> = {
+        let mut st = c.prepare("SELECT name FROM pragma_table_info('files_apart')")?;
+        st.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if columns.is_empty() {
         return Ok(vec![]);
     }
-    let mut st = c.prepare("SELECT id, space, name FROM files_apart")?;
+    let changed = if columns.iter().any(|c| c == "changed") {
+        "changed"
+    } else {
+        "0"
+    };
+    let mut st = c.prepare(&format!(
+        "SELECT id, space, name, {changed} FROM files_apart"
+    ))?;
     let out = st
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .filter_map(|x| x.ok())
-        .collect();
+        .query_map([], |r| {
+            Ok(Listed {
+                id: r.get(0)?,
+                space: r.get(1)?,
+                name: r.get(2)?,
+                changed: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(out)
 }
 
@@ -142,30 +172,8 @@ pub fn pieces_listed(file: &Path) -> Vec<String> {
         .and_then(|c| read_index(&c).ok())
         .unwrap_or_default()
         .into_iter()
-        .map(|x| x.2)
+        .map(|x| x.name)
         .collect()
-}
-
-/// The list once the plan is carried out (pieces not read yet stay listed).
-fn index_after(
-    index: &[(String, String, String)],
-    plan: &FilesPlan,
-) -> Vec<(String, String, String)> {
-    let dropped: std::collections::HashSet<&str> = plan.drop.iter().map(String::as_str).collect();
-    let mut out: Vec<(String, String, String)> = index
-        .iter()
-        .filter(|x| !dropped.contains(x.2.as_str()))
-        .cloned()
-        .collect();
-    for (name, space, _) in &plan.put {
-        let id = name
-            .rsplit_once('.')
-            .map_or(name.as_str(), |x| x.0)
-            .to_owned();
-        out.retain(|x| x.0 != id);
-        out.push((id, space.clone(), name.clone()));
-    }
-    out
 }
 
 /// Rows of these kinds in a copy (organization spaces aside: never in a personal copy).
@@ -206,11 +214,63 @@ impl Vault {
         &self,
         dest: &Path,
         left: Option<&LeftOut>,
-        apart: Option<&[(String, String, String)]>,
+        apart: Option<&[Listed]>,
     ) -> Result<()> {
+        write_copy(
+            |tmp| self.vacuum_into(tmp),
+            self.blob_dir.as_deref(),
+            dest,
+            left,
+            apart,
+        )
+    }
+
+    /// What makes this vault's backup on a thread of its own ([`Copier::copy_to`]).
+    pub fn copier(&self) -> Option<Copier> {
+        Some(Copier {
+            vault: self.path()?,
+            blob_dir: self.blob_dir.clone(),
+        })
+    }
+}
+
+/// Copies a vault away from the interface (22/12/2026: a backup with the Library's files held
+/// Cleis still while it was written). Only sealed rows are read, no key is needed.
+pub struct Copier {
+    vault: std::path::PathBuf,
+    blob_dir: Option<std::path::PathBuf>,
+}
+
+impl Copier {
+    /// [`Vault::copy_to`].
+    pub fn copy_to(&self, dest: &Path) -> Result<()> {
+        write_copy(
+            |tmp| {
+                let c = Connection::open(&self.vault)?;
+                c.execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])?;
+                Ok(())
+            },
+            self.blob_dir.as_deref(),
+            dest,
+            None,
+            None,
+        )
+    }
+}
+
+fn write_copy(
+    vacuum: impl FnOnce(&Path) -> Result<()>,
+    blob_dir: Option<&Path>,
+    dest: &Path,
+    left: Option<&LeftOut>,
+    apart: Option<&[Listed]>,
+) -> Result<()> {
+    {
         let tmp = dest.with_extension(format!("part-{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
-        self.vacuum_into(&tmp)?;
+        vacuum(&tmp).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
         // Organization spaces live on their server, not in personal copies (D-59).
         let stripped = (|| -> Result<()> {
             let c = Connection::open(&tmp)?;
@@ -236,19 +296,21 @@ impl Vault {
             }
             // D-296: a copy that keeps the files holds their pieces (a backup, a first copy),
             // read from the Stack folder.
-            if apart.is_none() {
-                self.inline_blobs_in(&c)?;
+            if apart.is_none()
+                && let Some(dir) = blob_dir
+            {
+                crate::pieces::inline_blobs_in(dir, &c)?;
             }
             if let Some(list) = apart {
                 c.execute_batch(
                     "DELETE FROM records WHERE kind = 'blob';
-                     CREATE TABLE IF NOT EXISTS files_apart (id TEXT PRIMARY KEY, space TEXT NOT NULL, name TEXT NOT NULL) STRICT;
+                     CREATE TABLE IF NOT EXISTS files_apart (id TEXT PRIMARY KEY, space TEXT NOT NULL, name TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0) STRICT;
                      DELETE FROM files_apart;",
                 )?;
-                for (id, space, name) in list {
+                for x in list {
                     c.execute(
-                        "INSERT OR REPLACE INTO files_apart(id, space, name) VALUES (?1, ?2, ?3)",
-                        params![id, space, name],
+                        "INSERT OR REPLACE INTO files_apart(id, space, name, changed) VALUES (?1, ?2, ?3, ?4)",
+                        params![x.id, x.space, x.name, x.changed],
                     )?;
                 }
                 meta_set(&c, "files_apart", b"1")?;
@@ -265,7 +327,9 @@ impl Vault {
             StoreError::Io(e.to_string())
         })
     }
+}
 
+impl Vault {
     /// Merges this vault with the copy at `other`, then writes the result to both.
     pub fn sync_with(&mut self, other: &Path) -> Result<SyncReport> {
         Ok(self.sync_with_leaving(other, &LeftOut::default())?.0)
@@ -297,16 +361,16 @@ impl Vault {
             if let Some(dir) = other.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| StoreError::Io(e.to_string()))?;
             }
-            let plan = if apart {
+            let (plan, index, more) = if apart {
                 self.files_plan(&[], mine)?
             } else {
-                FilesPlan::default()
+                Default::default()
             };
-            let index = apart.then(|| index_after(&[], &plan));
-            self.copy_to_place(other, Some(mine), index.as_deref())?;
+            self.copy_to_place(other, Some(mine), apart.then_some(index.as_slice()))?;
             return Ok((
                 SyncReport {
                     created: true,
+                    more,
                     ..Default::default()
                 },
                 mine.clone(),
@@ -322,12 +386,7 @@ impl Vault {
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::copy(other, &snapshot).map_err(|e| StoreError::Io(e.to_string()))?;
-        type Done = (
-            SyncReport,
-            LeftOut,
-            FilesPlan,
-            Vec<(String, String, String)>,
-        );
+        type Done = (SyncReport, LeftOut, FilesPlan, Vec<Listed>);
         let result = (|| -> Result<Done> {
             let (theirs, held, index, legacy) = {
                 let o = Connection::open(&snapshot)?;
@@ -360,20 +419,19 @@ impl Vault {
             if !theirs.same(&chosen) && report.sent == 0 {
                 report.sent = 1;
             }
-            let plan = if apart {
+            let (plan, index, more) = if apart {
                 self.files_plan(&index, &chosen)?
             } else {
-                FilesPlan::default()
+                Default::default()
             };
+            report.more = more;
             // Pieces written or taken away change the list: the copy is written again.
             report.sent += plan.put.len() + plan.drop.len();
-            report.received += plan.get.len();
             Ok((report, chosen, plan, index))
         })();
         let _ = std::fs::remove_file(&snapshot);
         let (report, chosen, plan, index) = result?;
-        let list = apart.then(|| index_after(&index, &plan));
-        self.copy_to_place(other, Some(&chosen), list.as_deref())?;
+        self.copy_to_place(other, Some(&chosen), apart.then_some(index.as_slice()))?;
         Ok((report, chosen, plan))
     }
 
@@ -407,75 +465,147 @@ impl Vault {
         Ok(())
     }
 
-    /// What to move between this vault's pieces and the list of the place's.
-    fn files_plan(&self, index: &[(String, String, String)], left: &LeftOut) -> Result<FilesPlan> {
+    /// What to move between this vault's pieces and the list of the place's, the list once it
+    /// is done, and whether some are left for a next round. A piece whose content was written
+    /// again (a document edited in Cleis keeps its pieces' ids) is told by `changed`: the
+    /// newer content is kept, on both sides. A piece whose bytes cannot be read here is never
+    /// written at the place.
+    fn files_plan(
+        &self,
+        index: &[Listed],
+        left: &LeftOut,
+    ) -> Result<(FilesPlan, Vec<Listed>, bool)> {
         let mut plan = FilesPlan::default();
-        let files_left_out = left.kinds.iter().any(|k| k == "blob");
-        let mine: Vec<(String, String, Vec<u8>)> = if files_left_out {
-            vec![]
-        } else {
-            let mut st = self.conn.prepare(
-                "SELECT id, space, sealed FROM records WHERE kind = 'blob' AND deleted IS NULL
-                   AND space IN (SELECT id FROM spaces WHERE org IS NULL)",
-            )?;
-            let rows: Vec<(String, String, Vec<u8>)> = st
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .filter_map(|x| x.ok())
-                .collect();
-            // D-296: a piece kept in the Stack folder read from there.
-            let mut out = Vec::with_capacity(rows.len());
-            for (id, space, sealed) in rows {
-                let sealed = self.blob_bytes(&id, sealed)?;
-                out.push((id, space, sealed));
-            }
-            out
-        };
-        let mut st = self
-            .conn
-            .prepare("SELECT id FROM purged WHERE kind = 'blob'")?;
-        let purged: std::collections::HashSet<String> = st
-            .query_map([], |r| r.get(0))?
-            .filter_map(|x| x.ok())
-            .collect();
-        let listed: std::collections::HashMap<&str, &(String, String, String)> =
-            index.iter().map(|x| (x.0.as_str(), x)).collect();
-        for (id, space, sealed) in &mine {
-            let name = piece_name(id, sealed);
-            match listed.get(id.as_str()) {
-                Some(x) if x.2 == name => {}
-                Some(x) => {
-                    plan.drop.push(x.2.clone());
-                    plan.put.push((name, space.clone(), sealed.clone()));
-                }
-                None => plan.put.push((name, space.clone(), sealed.clone())),
-            }
+        let mut list: std::collections::BTreeMap<String, Listed> =
+            index.iter().map(|x| (x.id.clone(), x.clone())).collect();
+        if left.kinds.iter().any(|k| k == "blob") {
+            plan.drop = index.iter().map(|x| x.name.clone()).collect();
+            return Ok((plan, vec![], false));
         }
-        let have: std::collections::HashSet<&str> = mine.iter().map(|x| x.0.as_str()).collect();
-        for (id, space, name) in index {
-            if have.contains(id.as_str()) {
+        let mine: Vec<(Listed, i64)> = {
+            let mut st = self.conn.prepare(
+                "SELECT id, space, changed, rev FROM main.records
+                   WHERE kind = 'blob' AND deleted IS NULL
+                     AND space IN (SELECT id FROM main.spaces WHERE org IS NULL)",
+            )?;
+            st.query_map([], |r| {
+                Ok((
+                    Listed {
+                        id: r.get(0)?,
+                        space: r.get(1)?,
+                        name: String::new(),
+                        changed: r.get(2)?,
+                    },
+                    r.get(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+        };
+        let (mut read, mut more) = (0usize, false);
+        let mut here = std::collections::HashSet::new();
+        for (mut m, rev) in mine {
+            here.insert(m.id.clone());
+            let there = list.get_mut(&m.id);
+            if let Some(x) = &there
+                && (x.changed == m.changed || (x.changed == 0 && rev <= 1))
+            {
+                if let Some(x) = there {
+                    x.changed = m.changed;
+                }
                 continue;
             }
-            if files_left_out || purged.contains(id) {
-                plan.drop.push(name.clone());
-            } else {
-                plan.get.push((id.clone(), space.clone(), name.clone()));
+            if read >= FILES_PART {
+                more = true;
+                continue;
+            }
+            let Some(sealed) = self.piece_here(&m.id)? else {
+                // Its file is gone from the Stack folder: read back from the place.
+                if let Some(x) = there
+                    && self.blob_dir.as_ref().is_some_and(|d| d.is_dir())
+                {
+                    plan.get.push(x.clone());
+                }
+                continue;
+            };
+            read += sealed.len();
+            m.name = piece_name(&m.id, &sealed);
+            match there {
+                Some(x) if x.name == m.name => {
+                    // The same content, dated otherwise: the later date on both sides.
+                    if x.changed > m.changed {
+                        self.conn.execute(
+                            "UPDATE main.records SET changed = ?2 WHERE kind = 'blob' AND id = ?1",
+                            params![m.id, x.changed],
+                        )?;
+                    }
+                    x.changed = x.changed.max(m.changed);
+                }
+                Some(x) if x.changed > m.changed => plan.get.push(x.clone()),
+                other => {
+                    if let Some(x) = other {
+                        plan.drop.push(x.name.clone());
+                    }
+                    plan.put.push((m.name.clone(), m.space.clone(), sealed));
+                    list.insert(m.id.clone(), m);
+                }
             }
         }
-        Ok(plan)
+        let mut purged = self
+            .conn
+            .prepare("SELECT 1 FROM main.purged WHERE kind = 'blob' AND id = ?1")?;
+        for x in index {
+            if here.contains(&x.id) {
+                continue;
+            }
+            if purged.exists([&x.id])? {
+                plan.drop.push(x.name.clone());
+                list.remove(&x.id);
+            } else {
+                plan.get.push(x.clone());
+            }
+        }
+        Ok((plan, list.into_values().collect(), more))
     }
 
-    /// A piece read from the place, kept as it was sealed (same vault, same keys).
-    pub fn put_piece(&self, id: &str, space: &str, sealed: &[u8]) -> Result<()> {
+    /// A piece's sealed bytes, `None` when they cannot be read here (the Stack folder not
+    /// known yet, its file gone).
+    fn piece_here(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        let sealed: Vec<u8> = self.conn.query_row(
+            "SELECT sealed FROM main.records WHERE kind = 'blob' AND id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(self
+            .blob_bytes(id, sealed)
+            .ok()
+            .filter(|b: &Vec<u8>| !b.is_empty()))
+    }
+
+    /// A piece read from the place, kept as it was sealed (same vault, same keys): a new one,
+    /// a newer content, or one whose file was gone here.
+    pub fn put_piece(&self, x: &Listed, sealed: &[u8]) -> Result<()> {
+        // Another content under this name: never kept (a piece half written at the place).
+        if piece_name(&x.id, sealed) != x.name {
+            return Ok(());
+        }
         let sid = SpaceId(
-            space
+            x.space
                 .parse()
                 .map_err(|_| StoreError::Corrupt("piece space"))?,
         );
+        let changed = if x.changed > 0 {
+            x.changed
+        } else {
+            crate::now_ms()
+        };
+        let gone = matches!(self.piece_here(&x.id), Ok(None));
         self.conn.execute(
             "INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
                VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?4)
-             ON CONFLICT(kind, id) DO NOTHING",
-            params![id, sid.to_string(), sealed, crate::now_ms()],
+             ON CONFLICT(kind, id) DO UPDATE SET sealed = excluded.sealed, rev = records.rev + 1,
+               updated = excluded.updated, changed = excluded.changed
+             WHERE excluded.changed >= records.changed OR ?5",
+            params![x.id, sid.to_string(), sealed, changed, gone],
         )?;
         // D-296: kept in the Stack folder when this vault keeps its pieces there.
         self.externalize_blobs()?;
@@ -527,7 +657,11 @@ impl Vault {
                       WHERE t.org IS NULL AND (m.id IS NULL OR t.changed > m.changed)
                         AND t.id NOT IN (SELECT id FROM main.purged WHERE kind = 'space'))
                  + (SELECT count(*) FROM o.settings t LEFT JOIN main.settings m USING (key)
-                      WHERE m.key IS NULL OR t.changed > m.changed)",
+                      WHERE m.key IS NULL OR t.changed > m.changed)
+                 + (SELECT count(*) FROM o.records t JOIN main.records m USING (kind, id)
+                      WHERE t.kind = 'page' AND m.changed >= t.changed AND t.sealed != m.sealed
+                        AND 'page' NOT IN (SELECT kind FROM temp.left_out)
+                        AND m.space NOT IN (SELECT id FROM main.spaces WHERE org IS NOT NULL))",
             )?;
             // Spaces first: records point at them.
             c.execute_batch(
@@ -617,7 +751,7 @@ impl Vault {
             Ok(SyncReport {
                 received,
                 sent,
-                created: false,
+                ..Default::default()
             })
         })();
         c.execute("DETACH DATABASE o", [])?;
@@ -683,15 +817,56 @@ mod tests {
         let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
         let (r, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
         assert_eq!(plan.get.len(), 2);
-        assert_eq!(r.received, 2);
-        for (id, space, name) in &plan.get {
-            let (_, _, sealed) = a_piece(&a, id);
-            assert_eq!(*name, crate::piece_name(id, &sealed));
-            b.put_piece(id, space, &sealed).unwrap();
+        assert_eq!(r.received, 0);
+        for x in &plan.get {
+            let (_, _, sealed) = a_piece(&a, &x.id);
+            assert_eq!(x.name, crate::piece_name(&x.id, &sealed));
+            b.put_piece(x, &sealed).unwrap();
         }
         assert!(b.sealed_blob(file, 1).unwrap().is_some());
         let (_, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
         assert!(plan.is_empty(), "{plan:?}");
+
+        // 22/12/2026: a content written again on A (a document edited) reaches B, which does
+        // not put its older one back.
+        let newer = key.seal(file, 0, b"piece 0, edited").unwrap();
+        a.put_sealed_blob(space, file, 0, &newer).unwrap();
+        let (_, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert_eq!((plan.put.len(), plan.drop.len()), (1, 1), "{plan:?}");
+        let (r, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
+        assert_eq!(r.sent, 0, "{r:?}");
+        assert_eq!((plan.put.len(), plan.get.len()), (0, 1), "{plan:?}");
+        b.put_piece(&plan.get[0], &newer).unwrap();
+        assert_eq!(b.sealed_blob(file, 0).unwrap().unwrap().1, newer);
+        for v in [&mut b, &mut a] {
+            let (r, _, plan) = v.sync_with_place(&place, &none, true).unwrap();
+            assert!(plan.is_empty() && r.sent == 0, "{r:?} {plan:?}");
+        }
+
+        // A list written before 0.5.8 (no dates): taken as it is.
+        {
+            let c = rusqlite::Connection::open(&place).unwrap();
+            c.execute_batch("ALTER TABLE files_apart DROP COLUMN changed;")
+                .unwrap();
+        }
+        let (r, _, plan) = b.sync_with_place(&place, &none, true).unwrap();
+        assert!(plan.is_empty() && r.sent == 0, "{r:?} {plan:?}");
+
+        // The pieces kept in the Stack folder. Not told where it is yet (the first second
+        // after unlocking): nothing is written nor taken away at the place; a file gone from
+        // it is read back.
+        let dir = d.path().join("encrypted");
+        a.use_blob_dir(Some(dir.clone()));
+        a.externalize_blobs().unwrap();
+        let again = key.seal(file, 1, b"piece 1, edited").unwrap();
+        a.put_sealed_blob(space, file, 1, &again).unwrap();
+        a.use_blob_dir(None);
+        let (_, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert!(plan.is_empty(), "{plan:?}");
+        a.use_blob_dir(Some(dir.clone()));
+        let (_, _, plan) = a.sync_with_place(&place, &none, true).unwrap();
+        assert_eq!((plan.put.len(), plan.drop.len()), (1, 1), "{plan:?}");
+        a.use_blob_dir(None);
 
         // Erased on A: taken away from the place.
         a.purge_blobs(file, 1).unwrap();
@@ -702,6 +877,7 @@ mod tests {
         let old = d.path().join("old/vault.cleis");
         a.sync_with(&old).unwrap();
         assert_eq!(blobs(&old), 1);
+        a.use_blob_dir(Some(dir));
         let (r, _, plan) = a.sync_with_place(&old, &none, true).unwrap();
         assert_eq!(blobs(&old), 0);
         assert_eq!(plan.put.len(), 1);

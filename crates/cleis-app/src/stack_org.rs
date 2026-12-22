@@ -51,6 +51,10 @@ pub struct Remote {
     /// The server does not keep the Stack: asked again after this.
     pub old_until: Option<Instant>,
     pub error: Option<String>,
+    /// The last round found nothing to do, with this index and this Library: the tree is not
+    /// made again (every page written in Markdown and hashed, on the interface's thread, each
+    /// five seconds; audit of 22/12/2026).
+    pub calm: bool,
 }
 
 /// What a round sends.
@@ -276,11 +280,13 @@ impl CleisApp {
             if !due && r.seen == mark && !r.more {
                 continue;
             }
+            let calm = r.calm && r.seen == mark && !r.more;
             r.seen = mark;
             // The first round only reads the index (nothing is known of the server yet).
-            let round = if r.index.is_some() {
+            let round = if r.index.is_some() && !calm {
                 let mut r2 = std::mem::take(r);
                 let round = round_of(s, &spaces, &mut r2);
+                r2.calm = round.is_empty() && !round.more;
                 *s.stack.remote.get_mut(&key).expect("kept") = r2;
                 round
             } else {
@@ -345,6 +351,7 @@ impl CleisApp {
         }
         let fresh = r.index.is_none() && done.index.is_some();
         if let Some(i) = done.index {
+            r.calm &= r.index.as_ref() == Some(&i);
             r.index = Some(i);
         }
         r.error = done.error;

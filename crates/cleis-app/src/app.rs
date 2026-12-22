@@ -341,6 +341,8 @@ pub struct Session {
     /// The daily backup's last failed try: tried again an hour later, said once (15/12/2026:
     /// a vault SQLite could not copy was tried, and its toast shown, every second).
     pub backup_failed: Option<i64>,
+    /// A backup is being written, away from the interface.
+    pub backing_up: bool,
     /// 16/12/2026: when this computer last looked whether another device forgot it.
     pub forgotten_checked: i64,
     pub device_to_forget: Option<String>,
@@ -2059,6 +2061,7 @@ impl CleisApp {
             stack: Default::default(),
             promoted: Default::default(),
             backup_failed: None,
+            backing_up: false,
             given_everyone: Default::default(),
             visible: vec![],
             selected_contact: None,
@@ -2226,6 +2229,7 @@ impl CleisApp {
         self.flush_edits(cx);
         // Files opened with the computer's apps: their copies erased (D-157).
         self.erase_opened_copies();
+        self.stack_ready();
         // Last changes sent before the keys are wiped.
         // A remote place, main or copy (mockup 49f): sent off the interface after locking.
         let remote = matches!(&self.phase, Phase::Main(s)

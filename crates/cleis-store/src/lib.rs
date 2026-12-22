@@ -79,8 +79,10 @@ mod sync;
 mod unlock;
 
 pub use adopt::Imported;
-pub use org::{open_space_info, seal_space_info};
-pub use sync::{FilesPlan, LeftOut, SyncReport, piece_name, pieces_listed, quick_check};
+pub use org::{Rekeyed, open_space_info, seal_space_info};
+pub use sync::{
+    Copier, FilesPlan, LeftOut, Listed, SyncReport, piece_name, pieces_listed, quick_check,
+};
 pub use unlock::{format_recovery, parse_recovery};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +218,7 @@ fn attach_volatile(conn: &Connection) -> Result<()> {
                changed INTEGER NOT NULL DEFAULT 0, pushed INTEGER NOT NULL DEFAULT 0,
                PRIMARY KEY (kind, id)) STRICT;
              CREATE INDEX vol.records_space ON records(space, kind);
+             CREATE INDEX vol.records_unsent ON records(space) WHERE changed > pushed;
              CREATE TABLE vol.purged (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
                space TEXT, sent INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (kind, id)) STRICT;
              CREATE TABLE vol.merges (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL,
@@ -317,6 +320,11 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    // 22/12/2026 (audit): what an organization's server has not got yet, asked every second:
+    // found here, without walking through the files' pieces to read two numbers.
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS records_unsent ON records(space) WHERE changed > pushed;",
+    )?;
     Ok(())
 }
 
@@ -630,7 +638,7 @@ impl Vault {
         for db in DBS {
             self.conn.execute(
                 &format!(
-                    "UPDATE {db}.spaces SET sealed = ?2, rev = rev + 1, changed = ?3 WHERE id = ?1"
+                    "UPDATE {db}.spaces SET sealed = ?2, rev = rev + 1, changed = MAX(?3, changed + 1) WHERE id = ?1"
                 ),
                 params![id.to_string(), sealed, now_ms()],
             )?;
@@ -831,14 +839,17 @@ impl Vault {
 
     /// Erases a record for good (emptying the trash).
     fn purge(&self, kind: &str, id: &str) -> Result<bool> {
-        let space: Option<(String, bool)> = self
+        let row: Option<(String, bool, i64)> = self
             .conn
             .query_row(
-                "SELECT r.space, s.org IS NOT NULL FROM records r JOIN spaces s ON s.id = r.space WHERE r.kind = ?1 AND r.id = ?2",
+                "SELECT r.space, s.org IS NOT NULL, r.changed FROM records r JOIN spaces s ON s.id = r.space WHERE r.kind = ?1 AND r.id = ?2",
                 params![kind, id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
+        // Never before the record's own last change: one dated by a computer whose clock is
+        // ahead would come back with the next sync.
+        let at = row.as_ref().map_or(0, |r| r.2).max(now_ms());
         let mut n = 0;
         for db in DBS {
             n += self.conn.execute(
@@ -848,7 +859,7 @@ impl Vault {
         }
         // Remembered so a sync does not bring it back from another copy; an organization's
         // erasure waits to be sent to its server.
-        let (space, org) = space.unzip();
+        let (space, org) = row.map(|r| (r.0, r.1)).unzip();
         let db = match space.as_deref().and_then(|s| s.parse().ok()) {
             Some(s) => self.sch(SpaceId(s))?,
             None => "main",
@@ -856,7 +867,7 @@ impl Vault {
         self.conn.execute(
             &format!("INSERT INTO {db}.purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at, space = excluded.space, sent = excluded.sent"),
-            params![kind, id, now_ms(), space, !org.unwrap_or(false)],
+            params![kind, id, at, space, !org.unwrap_or(false)],
         )?;
         self.no_again(kind, id)?;
         Ok(n == 1)
@@ -1278,7 +1289,7 @@ impl Vault {
             &aad("setting", key, &self.home),
             &serde_json::to_vec(value)?,
         )?;
-        self.conn.execute("INSERT INTO main.settings(key, sealed, changed) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed, changed = excluded.changed", params![key, sealed, now_ms()])?;
+        self.conn.execute("INSERT INTO main.settings(key, sealed, changed) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed, changed = MAX(excluded.changed, settings.changed + 1)", params![key, sealed, now_ms()])?;
         Ok(())
     }
 

@@ -1050,6 +1050,22 @@ impl CleisApp {
         if m.folders.iter().any(|f| s.hides("contacts", f.space)) {
             return;
         }
+        // 22/12/2026 (audit): nor while a folder has not wholly come from the server (the start
+        // of Cleis, a key just changed): the contacts not here yet would be taken for deleted,
+        // and erased in the mailbox.
+        let here = |sp: SpaceId| {
+            s.vault.space_key(sp).is_some()
+                && s.org.as_ref().is_some_and(|o| {
+                    !o.partial
+                        && !o.full.contains(&sp)
+                        && o.state.as_ref().is_some_and(|st| {
+                            !st.spaces.iter().any(|x| x.id == sp && x.wrapped.is_none())
+                        })
+                })
+        };
+        if !m.folders.iter().all(|f| here(f.space)) {
+            return;
+        }
         let locals: Vec<Vec<Contact>> = m
             .folders
             .iter()
@@ -1207,6 +1223,8 @@ pub(crate) fn apply_outs(
             let Some(mut c) = s.contacts.iter().find(|c| c.id == id).cloned() else {
                 continue;
             };
+            // Changed in Cleis while the mailbox answered: that version is set aside, not lost.
+            let both = both || link.links.get(&id).is_some_and(|l| c.updated > l.local);
             if both {
                 let mine = c.clone();
                 c.set_aside(&mine, "Cleis");

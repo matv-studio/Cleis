@@ -1259,6 +1259,8 @@ enum Send {
         cal: String,
         id: String,
         event: Event,
+        /// A copy Cleis made: written whole. An event of the account: only what changed.
+        whole: bool,
     },
     Delete {
         cal: String,
@@ -1337,6 +1339,7 @@ fn no_task_twice(
                             cal,
                             id: keep,
                             event,
+                            whole: true,
                         })
                     }
                     None => out.push(Send::Create {
@@ -1428,26 +1431,31 @@ fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Optio
                 )),
             ))
         }),
-        Send::Change { id, event, .. } => cloud::graph(
-            "PATCH",
-            &format!("{api}/me/events/{id}"),
-            token,
-            Some(&{
-                let mut v = ics::to_graph(event, &to_utc, false);
-                local_all_day(&mut v);
-                v
-            }),
-        )
-        .map(|(_, v)| {
-            Some((
+        Send::Change {
+            id, event, whole, ..
+        } => {
+            let url = format!("{api}/me/events/{id}");
+            let mut body = if *whole {
+                ics::to_graph(event, &to_utc, false)
+            } else {
+                let (_, now) = cloud::graph("GET", &url, token, None)?;
+                ics::graph_change(&now, event, &to_local, &to_utc)
+            };
+            local_all_day(&mut body);
+            let v = if body.as_object().is_some_and(|o| o.is_empty()) {
+                serde_json::Value::Null
+            } else {
+                cloud::graph("PATCH", &url, token, Some(&body))?.1
+            };
+            Ok(Some((
                 event.id,
                 Some((
                     id.clone(),
                     v["changeKey"].as_str().unwrap_or_default().to_owned(),
                     None,
                 )),
-            ))
-        }),
+            )))
+        }
         Send::Delete { id, event, .. } => gone_ok(cloud::graph(
             "DELETE",
             &format!("{api}/me/events/{id}"),
@@ -1533,17 +1541,30 @@ fn send_google(
                 }),
             }
         }
-        Send::Change { cal, id, event } => cloud::google(
-            "PATCH",
-            &format!(
-                "{base}/calendars/{}/events/{}?sendUpdates=all",
-                seg(cal),
-                seg(id)
-            ),
-            token,
-            Some(&ics::to_google(event, &to_utc, false)),
-        )
-        .map(|(_, v)| sent(event.id, id.clone(), &v)),
+        Send::Change {
+            cal,
+            id,
+            event,
+            whole,
+        } => {
+            let url = format!("{base}/calendars/{}/events/{}", seg(cal), seg(id));
+            let body = if *whole {
+                ics::to_google(event, &to_utc, false)
+            } else {
+                let (_, now) = cloud::google("GET", &url, token, None)?;
+                ics::google_change(&now, event, &to_local, &to_utc)
+            };
+            if body.as_object().is_some_and(|o| o.is_empty()) {
+                return Ok(sent(event.id, id.clone(), &serde_json::Value::Null));
+            }
+            cloud::google(
+                "PATCH",
+                &format!("{url}?sendUpdates=all"),
+                token,
+                Some(&body),
+            )
+            .map(|(_, v)| sent(event.id, id.clone(), &v))
+        }
         Send::Delete { cal, id, event } => gone_ok(cloud::google(
             "DELETE",
             &format!(
@@ -1751,6 +1772,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                         cal: calendar.to_owned(),
                         id: r.id.clone(),
                         event: e.clone(),
+                        whole: false,
                     });
                 }
             }
@@ -1803,6 +1825,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 cal: calendar.to_owned(),
                                 id: r.id.clone(),
                                 event: e,
+                                whole: true,
                             });
                             task_sends.push((EventId(k.id.0), c.key.clone()));
                         }
@@ -1866,6 +1889,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 cal: calendar.to_owned(),
                                 id: r.id.clone(),
                                 event: x,
+                                whole: true,
                             });
                             copy_sends.push((e.id, c.key.clone()));
                         }
@@ -1950,6 +1974,18 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                 from,
                 to,
             );
+            // 22/12/2026 (audit): each event as it was when sent: one changed in Cleis while
+            // the account answered is still to send (it was taken for sent, then put back as
+            // the account had it).
+            let as_sent: std::collections::HashMap<EventId, (String, String)> = sends
+                .iter()
+                .filter_map(|x| match x {
+                    Send::Create { event, .. } | Send::Change { event, .. } => {
+                        Some((event.id, (fingerprint(event), sent_print(event))))
+                    }
+                    _ => None,
+                })
+                .collect();
             // Sent: (local event, its new outside id and change key) or a deletion done.
             let mut sent: Vec<(EventId, Option<Sent>)> = vec![];
             let mut errors = vec![];
@@ -1958,10 +1994,19 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     Provider::Microsoft => send_graph(&api, &token, &x),
                     Provider::Google => send_google(&api, &token, &x),
                 };
-                match r {
-                    Ok(Some(done)) => sent.push(done),
-                    Ok(None) => {}
-                    Err(e) => errors.push(e),
+                match (r, &x) {
+                    (Ok(Some(done)), _) => sent.push(done),
+                    (Ok(None), _) => {}
+                    // The copy was deleted there: made again at the next round (it failed at
+                    // each one). An event of the account's own goes with the reading below.
+                    (Err(e), Send::Change { event, whole, .. })
+                        if e.contains("(404)") || e.contains("(410)") =>
+                    {
+                        if *whole {
+                            sent.push((event.id, None));
+                        }
+                    }
+                    (Err(e), _) => errors.push(e),
                 }
             }
             let mut read = vec![];
@@ -1974,7 +2019,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     Err(e) => read.push((c.key.clone(), vec![], Some(e))),
                 }
             }
-            Ok::<_, String>((g.refresh, sent, errors, read, listed))
+            Ok::<_, String>((g.refresh, sent, as_sent, errors, read, listed))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -1983,7 +2028,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     s.agenda.outside_busy.remove(&busy_key);
                 }
                 match r {
-                    Ok((refresh, sent, errors, read, listed)) => {
+                    Ok((refresh, sent, as_sent, errors, read, listed)) => {
                         if let Some(listed) = listed {
                             relist(app, listed, cx);
                         }
@@ -2012,7 +2057,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                             }
                                             r.change = ck;
                                             e.copy = Some(r);
-                                            let fp = sent_print(&copy_event(e));
+                                            let fp = as_sent
+                                                .get(&id)
+                                                .map(|x| x.1.clone())
+                                                .unwrap_or_default();
                                             if let Some(r) = e.copy.as_mut() {
                                                 r.seen = fp;
                                             }
@@ -2038,8 +2086,9 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                             .agenda
                                             .tasks
                                             .iter()
-                                            .find(|k| k.id == tid)
-                                            .map(|k| sent_print(&task_event(k)));
+                                            .any(|k| k.id == tid)
+                                            .then(|| as_sent.get(&id).map(|x| x.1.clone()))
+                                            .flatten();
                                         match (done, fp) {
                                             (Some((gid, ck, _)), Some(fp)) => {
                                                 let r = s.task_copies.entry(tid).or_default();
@@ -2071,7 +2120,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                             }
                                             r.change = ck;
                                             k.outside = Some(r);
-                                            let fp = sent_print(&task_event(k));
+                                            let fp = as_sent
+                                                .get(&id)
+                                                .map(|x| x.1.clone())
+                                                .unwrap_or_default();
                                             if let Some(r) = k.outside.as_mut() {
                                                 r.seen = fp;
                                             }
@@ -2093,7 +2145,10 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                                     r.join = join;
                                                 }
                                             }
-                                            let fp = fingerprint(e);
+                                            let fp = as_sent
+                                                .get(&id)
+                                                .map(|x| x.0.clone())
+                                                .unwrap_or_default();
                                             if let Some(r) = e.outside.as_mut() {
                                                 r.seen = fp;
                                             }

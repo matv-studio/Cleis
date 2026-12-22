@@ -55,6 +55,20 @@ pub struct Rekeyed {
     pub key_gen: u32,
     pub sealed: Vec<u8>,
     pub rows: Vec<Row>,
+    /// The ids of the files' pieces left to read on the server.
+    pub blobs: Vec<String>,
+    old: SymmetricKey,
+}
+
+impl Rekeyed {
+    /// A piece as the server holds it, under the new key.
+    pub fn piece(&self, mut r: Row) -> Result<Row> {
+        let a = aad(&r.kind, &r.id, &self.space);
+        let plain = zeroize::Zeroizing::new(open(&self.old, &a, &r.sealed)?);
+        r.sealed = seal(&self.key, &a, &plain)?;
+        r.key_gen = self.key_gen;
+        Ok(r)
+    }
 }
 
 impl Vault {
@@ -100,6 +114,12 @@ impl Vault {
     ) -> Result<()> {
         let key = unwrap_key(&self.account, wrapped, id.0.as_bytes())?;
         open_space_info(&key, id, sealed)?;
+        // Re-encrypted by an admin meanwhile.
+        if let Some(old) = self.space_keys.get(&id)
+            && old.as_bytes() != key.as_bytes()
+        {
+            self.reseal(id, old, &key)?;
+        }
         // S-13: an organization reached on a server lives in memory only.
         let db = if self.volatile.contains(org) {
             "vol"
@@ -114,6 +134,77 @@ impl Vault {
         )?;
         self.space_keys.insert(id, key);
         Ok(())
+    }
+
+    /// 22/12/2026 (audit): what is kept here of `space`, sealed with `old`, sealed again with
+    /// `new`, the space being re-encrypted: the changes waiting to be sent (no one could have
+    /// read them any more), and the rest so that the lists stay readable until the server's
+    /// rows come. A file's pieces already sent are read again on the server.
+    fn reseal(&self, space: SpaceId, old: &SymmetricKey, new: &SymmetricKey) -> Result<()> {
+        let rows: Vec<(String, String, Vec<u8>)> = self
+            .conn
+            .prepare(
+                "SELECT kind, id, sealed FROM records WHERE space = ?1 AND (kind != 'blob' OR changed > pushed)",
+            )?
+            .query_map([space.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let db = self.sch(space)?;
+        for (kind, id, sealed) in rows {
+            let a = aad(&kind, &id, &space);
+            // A piece kept in the Stack folder: its row holds no bytes.
+            let outside = kind == "blob" && sealed.is_empty();
+            let sealed = if outside {
+                self.blob_bytes(&id, sealed)?
+            } else {
+                sealed
+            };
+            // Already under the new key (or not ours to read): left as it is.
+            let Ok(plain) = open(old, &a, &sealed) else {
+                continue;
+            };
+            let plain = zeroize::Zeroizing::new(plain);
+            let again = seal(new, &a, &plain)?;
+            match (&self.blob_dir, outside) {
+                (Some(dir), true) => Self::write_piece(dir, &id, &again)?,
+                _ => {
+                    self.conn.execute(
+                        &format!("UPDATE {db}.records SET sealed = ?3 WHERE kind = ?1 AND id = ?2"),
+                        params![kind, id, again],
+                    )?;
+                }
+            }
+        }
+        self.conn.execute(
+            "UPDATE vol.records SET sealed = x'' WHERE kind = 'blob' AND space = ?1 AND changed <= pushed",
+            [space.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// 22/12/2026 (audit): rows the server did not take because this computer's key is not the
+    /// space's any more: still to send, once the new key has come ([`Vault::put_org_space`]).
+    pub fn org_keep_unsent(&self, rows: &[(String, String)]) -> Result<()> {
+        for db in DBS {
+            for (k, i) in rows {
+                self.conn.execute(
+                    &format!(
+                        "UPDATE {db}.records SET pushed = 0 WHERE kind = ?1 AND id = ?2 AND space IN (SELECT id FROM {db}.spaces WHERE org IS NOT NULL)"
+                    ),
+                    params![k, i],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether changes of `space` wait to be sent.
+    pub fn space_unsent(&self, space: SpaceId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM records WHERE space = ?1 AND changed > pushed)
+                 OR EXISTS(SELECT 1 FROM purged WHERE space = ?1 AND sent = 0)",
+            [space.to_string()],
+            |r| r.get(0),
+        )?)
     }
 
     /// Forgets an organization space and everything in it (access removed, organization left).
@@ -220,15 +311,29 @@ impl Vault {
         // One push stays well under the server's 32 MiB (D-157: a file's pieces are 4 MiB
         // each, sent as base64): the rest goes with the next sync, smallest changes first.
         const PUSH_BUDGET: usize = 16 << 20;
-        let mut st = self.conn.prepare(&format!(
-            "SELECT {ROW_COLS} FROM records r JOIN spaces s ON s.id = r.space WHERE s.org = ?1 AND r.changed > r.pushed ORDER BY length(r.sealed), r.changed"
-        ))?;
-        let all: Vec<Row> = st
-            .query_map([org], row_from)?
-            .collect::<rusqlite::Result<_>>()?;
+        // The smallest first, their sizes only: the bytes read one row at a time, up to the
+        // budget (22/12/2026: gigabytes of files waiting were all read, every second).
+        let mut waiting: Vec<(&str, String, String, i64)> = vec![];
+        for db in DBS {
+            let mut st = self.conn.prepare(&format!(
+                "SELECT r.kind, r.id, length(r.sealed) FROM {db}.spaces s JOIN {db}.records r ON r.space = s.id
+                 WHERE s.org = ?1 AND r.changed > r.pushed ORDER BY length(r.sealed), r.changed"
+            ))?;
+            for r in st.query_map([org], |r| Ok((db, r.get(0)?, r.get(1)?, r.get(2)?)))? {
+                waiting.push(r?);
+            }
+        }
+        waiting.sort_by_key(|w| w.3);
         let mut used = 0usize;
         let mut rows = vec![];
-        for mut r in all {
+        for (db, kind, id, _) in waiting {
+            let mut r: Row = self.conn.query_row(
+                &format!(
+                    "SELECT {ROW_COLS} FROM {db}.records r JOIN {db}.spaces s ON s.id = r.space WHERE r.kind = ?1 AND r.id = ?2"
+                ),
+                [&kind, &id],
+                row_from,
+            )?;
             // D-296: a piece kept in the Stack folder sent with its bytes.
             if r.kind == "blob" && r.sealed.is_empty() {
                 r.sealed = self.blob_bytes(&r.id, std::mem::take(&mut r.sealed))?;
@@ -244,11 +349,20 @@ impl Vault {
 
     /// Whether changes of `org` are still waiting to be sent (a push left some for later).
     pub fn org_has_dirty(&self, org: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records r JOIN spaces s ON s.id = r.space WHERE s.org = ?1 AND r.changed > r.pushed)",
-            [org],
-            |r| r.get(0),
-        )?)
+        for db in DBS {
+            let some: bool = self.conn.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM {db}.spaces s JOIN {db}.records r ON r.space = s.id
+                     WHERE s.org = ?1 AND r.changed > r.pushed)"
+                ),
+                [org],
+                |r| r.get(0),
+            )?;
+            if some {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Erasures in `org`'s spaces not yet sent.
@@ -461,7 +575,15 @@ impl Vault {
     /// Prepares the re-encryption of an organization space: a new key and every row of the space
     /// opened with the old key and sealed with the new one. Nothing changes here until
     /// [`Vault::org_rekeyed`].
-    pub fn org_prepare_rekey(&self, space: SpaceId, info: &SpaceInfo) -> Result<Rekeyed> {
+    /// 22/12/2026 (audit): with `pieces`, a file's pieces kept here (vault file or Stack folder)
+    /// are in; without, they are left out: the app reads them on the server and sends them back
+    /// ([`Rekeyed::piece`]).
+    pub fn org_prepare_rekey(
+        &self,
+        space: SpaceId,
+        info: &SpaceInfo,
+        pieces: bool,
+    ) -> Result<Rekeyed> {
         let old = self.key(space)?;
         let key_gen: u32 = self.conn.query_row(
             "SELECT key_gen FROM spaces WHERE id = ?1",
@@ -476,7 +598,15 @@ impl Vault {
             .query_map([space.to_string()], row_from)?
             .collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::with_capacity(rows.len());
+        let mut blobs = vec![];
         for mut r in rows {
+            if r.kind == "blob" {
+                if !pieces {
+                    blobs.push(r.id);
+                    continue;
+                }
+                r.sealed = self.blob_bytes(&r.id, std::mem::take(&mut r.sealed))?;
+            }
             let a = aad(&r.kind, &r.id, &space);
             let plain = zeroize::Zeroizing::new(open(old, &a, &r.sealed)?);
             r.sealed = seal(&key, &a, &plain)?;
@@ -486,9 +616,11 @@ impl Vault {
         Ok(Rekeyed {
             space,
             sealed: seal_space_info(&key, info)?,
+            old: old.clone(),
             key,
             key_gen: key_gen + 1,
             rows: out,
+            blobs,
         })
     }
 
@@ -496,6 +628,8 @@ impl Vault {
     pub fn org_rekeyed(&mut self, org: &str, r: &Rekeyed) -> Result<()> {
         let wrapped = wrap_for(&r.key, r.space, &self.account.public())?;
         let tx = self.conn.unchecked_transaction()?;
+        // Everything kept here, what changed while the server worked included (still to send).
+        self.reseal(r.space, &r.old, &r.key)?;
         for db in DBS {
             self.conn.execute(
                 &format!("UPDATE {db}.spaces SET wrapped_key = ?2, sealed = ?3, key_gen = ?4, org = ?5 WHERE id = ?1"),
@@ -503,13 +637,14 @@ impl Vault {
             )?;
             for row in &r.rows {
                 self.conn.execute(
-                    &format!("UPDATE {db}.records SET sealed = ?3, changed = ?4, pushed = ?4 WHERE kind = ?1 AND id = ?2"),
+                    &format!("UPDATE {db}.records SET sealed = ?3, pushed = ?4 WHERE kind = ?1 AND id = ?2 AND changed = ?4"),
                     params![row.kind, row.id, row.sealed, row.changed],
                 )?;
             }
         }
         tx.commit()?;
         self.space_keys.insert(r.space, r.key.clone());
+        self.externalize_blobs()?;
         Ok(())
     }
 
@@ -1068,7 +1203,7 @@ mod tests {
         assert_eq!(b.entries().unwrap()[0].username, "local");
 
         // Re-encryption: same content under a new key and generation.
-        let r = a.org_prepare_rekey(info.id, &info).unwrap();
+        let r = a.org_prepare_rekey(info.id, &info, true).unwrap();
         assert_eq!(r.key_gen, 2);
         a.org_rekeyed("org1", &r).unwrap();
         assert_eq!(a.org_spaces("org1").unwrap(), vec![(info.id, 2)]);
@@ -1091,5 +1226,69 @@ mod tests {
             .unlock("pw")
             .unwrap();
         assert!(a.spaces().unwrap().iter().any(|s| s.name == "General"));
+    }
+
+    /// 22/12/2026 (audit): asked every second, it must not read the files' pieces.
+    #[test]
+    fn unsent_changes_are_found_without_reading_the_files() {
+        let d = tempfile::tempdir().unwrap();
+        let v = Vault::create(&d.path().join("a"), "pw", KdfParams::insecure_for_tests()).unwrap();
+        for db in crate::DBS {
+            let plan: Vec<String> = v
+                .conn
+                .prepare(&format!(
+                    "EXPLAIN QUERY PLAN SELECT 1 FROM {db}.spaces s JOIN {db}.records r ON r.space = s.id WHERE s.org = 'x' AND r.changed > r.pushed"
+                ))
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            assert!(
+                plan.iter().any(|l| l.contains("records_unsent")),
+                "{plan:?}"
+            );
+        }
+    }
+
+    /// A change not sent yet when an admin re-encrypts the space goes under the new key.
+    #[test]
+    fn unsent_change_follows_a_new_key() {
+        let d = tempfile::tempdir().unwrap();
+        let new = |n: &str| {
+            Vault::create(&d.path().join(n), "pw", KdfParams::insecure_for_tests()).unwrap()
+        };
+        let (mut a, mut b) = (new("a"), new("b"));
+        let info = SpaceInfo {
+            id: SpaceId::new(),
+            name: "General".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: false,
+            unfiled: false,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+            library: false,
+        };
+        let (sealed, _, key) = a.create_org_space("o", info.clone()).unwrap();
+        a.put_entry(&Entry::new(info.id, "Sent")).unwrap();
+        let rows = a.org_dirty("o").unwrap();
+        a.org_pushed(&rows, &[]).unwrap();
+        let w = super::wrap_for(&key, info.id, &b.account_public()).unwrap();
+        b.put_org_space("o", info.id, &sealed, &w, 1).unwrap();
+        b.org_apply(&rows, &[]).unwrap();
+        b.put_entry(&Entry::new(info.id, "Not sent")).unwrap();
+        let r = a.org_prepare_rekey(info.id, &info, true).unwrap();
+        a.org_rekeyed("o", &r).unwrap();
+        let w = super::wrap_for(&r.key, info.id, &b.account_public()).unwrap();
+        b.put_org_space("o", info.id, &r.sealed, &w, 2).unwrap();
+        assert_eq!(b.entries().unwrap().len(), 2, "both readable at once");
+        let dirty = b.org_dirty("o").unwrap();
+        assert_eq!((dirty.len(), dirty[0].key_gen), (1, 2));
+        assert_eq!(a.org_apply(&dirty, &[]).unwrap(), 1);
+        assert_eq!(a.entries().unwrap().len(), 2, "opens for the others");
     }
 }

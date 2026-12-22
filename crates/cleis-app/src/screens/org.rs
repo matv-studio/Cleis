@@ -402,6 +402,8 @@ pub struct OrgUi {
     pub new_space: Option<SpaceForm>,
     pub new_role: Option<RoleForm>,
     pub rekey: Option<RekeyForm>,
+    /// A re-encryption on its way (its backup, its rows).
+    pub rekeying: bool,
     /// Encryption page: modes chosen but not applied yet.
     pub changes: Vec<(SpaceId, SpaceMode)>,
     pub search: Option<Entity<InputState>>,
@@ -6218,11 +6220,26 @@ impl CleisApp {
     fn confirm_rekey(&mut self, cx: &mut Context<Self>) {
         let Some(o) = org_mut(self) else { return };
         let Some(r) = o.ui.rekey.clone() else { return };
-        o.ui.changes.retain(|c| c.0 != r.space);
-        if r.backup_first {
-            self.org_backup_now(cx);
+        // A second click while the first one works.
+        if o.ui.rekeying {
+            return;
         }
-        self.org_rekey(r.space, r.to, cx);
+        o.ui.rekeying = true;
+        o.ui.changes.retain(|c| c.0 != r.space);
+        // 22/12/2026 (audit): backed up first, for real: re-encrypted once the backup is made,
+        // not at all when it could not be.
+        let go = move |app: &mut CleisApp, ok: bool, cx: &mut Context<CleisApp>| {
+            if ok {
+                app.org_rekey(r.space, r.to, cx);
+            } else if let Some(o) = org_mut(app) {
+                o.ui.rekeying = false;
+            }
+        };
+        if r.backup_first {
+            self.org_backup_then(go, cx);
+        } else {
+            go(self, true, cx);
+        }
     }
 }
 

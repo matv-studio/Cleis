@@ -143,6 +143,8 @@ struct Cloud {
     users: Mutex<Vec<String>>,
     /// Mockup 88d: the e-mails sent (mailbox, message).
     sent: Mutex<Vec<(String, serde_json::Value)>>,
+    /// Audit of 22/12/2026: OneDrive answers nothing it is sent (the network cut).
+    refuse: AtomicBool,
 }
 
 fn id_token(email: &str) -> String {
@@ -530,6 +532,10 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         return;
                     };
                     match (method.as_str(), verb) {
+                        ("GET", "") => {
+                            let v = list[i].clone();
+                            reply(&mut stream, 200, &[], &json(v));
+                        }
                         ("PATCH", "") => {
                             let change: serde_json::Value = serde_json::from_slice(&body).unwrap();
                             for (k, v) in change.as_object().unwrap() {
@@ -774,6 +780,9 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                             }
                             None => reply(&mut stream, 404, &[], b"{}"),
                         },
+                        ("PUT", true) if st.refuse.load(Ordering::SeqCst) => {
+                            reply(&mut stream, 503, &[], b"{}")
+                        }
                         ("PUT", true) => {
                             let now = files.get(&name).map(|(v, _)| format!("\"e{v}\""));
                             let fine = match (headers.get("if-match"), &now) {
@@ -1145,6 +1154,37 @@ fn onedrive_account_and_new_computer(cx: &mut TestAppContext) {
         reads,
         "not downloaded again"
     );
+
+    // 22/12/2026: a send that failed is sent at the next sync, though nothing changed since.
+    let wiki = app.update(cx, |a, _| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let e = cleis_core::Entry::new(s.vault.home_space(), "Example Wiki");
+        s.vault.put_entry(&e).unwrap();
+        e.id
+    });
+    let there = |st: &Cloud| {
+        let f = dir.path().join("there.cleis");
+        std::fs::write(&f, &st.onedrive.lock().unwrap()["vault.cleis"].1).unwrap();
+        let v = cleis_store::LockedVault::open(&f)
+            .unwrap()
+            .unlock(cleis_app::demo::PASSWORD)
+            .unwrap();
+        v.entries().unwrap().iter().any(|e| e.id == wiki)
+    };
+    st.refuse.store(true, Ordering::SeqCst);
+    app.update(cx, |a, cx| a.sync_now(cx));
+    until(cx, "the send refused", |cx| {
+        app.read_with(cx, |a, _| matches!(&a.phase, Phase::Main(s) if !s.sync.busy && s.sync.last_error.is_some()))
+    });
+    st.refuse.store(false, Ordering::SeqCst);
+    assert!(!there(&st));
+    app.update(cx, |a, cx| a.sync_now(cx));
+    until(cx, "synced at last", |cx| {
+        app.read_with(cx, |a, _| matches!(&a.phase, Phase::Main(s) if !s.sync.busy && s.sync.last_error.is_none()))
+    });
+    assert!(there(&st), "the item reached the place");
 
     // A new computer: Sign in › Microsoft, the vault of the account comes; its password opens it.
     let (h2, app2) = open(cx, &dir.path().join("new/vault.cleis"));
@@ -1749,6 +1789,9 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             "organizer": {"emailAddress": {"name": "Ines Moreau", "address": "ines@example-client.com"}},
             "onlineMeeting": {"joinUrl": "https://teams.microsoft.com/l/meetup-join/m1"},
             "responseStatus": {"response": "tentativelyAccepted"},
+            "bodyPreview": "The whole agenda",
+            "body": {"contentType": "html", "content": "<p>The whole agenda</p>"},
+            "isReminderOn": true, "reminderMinutesBeforeStart": 15,
         })],
     );
     st.events.lock().unwrap().insert(
@@ -1993,11 +2036,39 @@ fn outlook_calendars_read_and_written(cx: &mut TestAppContext) {
             s.vault.put_event(&e).unwrap();
         }
         cleis_app::outlook::read_outlook(a, cx);
+        // Audit of 22/12/2026: changed again before Outlook has answered.
+        if let Phase::Main(s) = &mut a.phase {
+            let e = s.agenda.events.iter_mut().find(|e| e.id == m.id).unwrap();
+            e.title = "Client review (cut 3)".into();
+            let e = e.clone();
+            s.vault.put_event(&e).unwrap();
+        }
     });
     until(cx, "the change sent", |_| {
         st.events.lock().unwrap()["cal-a"]
             .iter()
             .any(|e| e["subject"] == "Client review (cut 2)")
+    });
+    // Only the title went: its text, its reminder are as they were.
+    {
+        let all = st.events.lock().unwrap();
+        let e = all["cal-a"].iter().find(|e| e["id"] == "m1").unwrap();
+        assert_eq!(e["body"]["content"], "<p>The whole agenda</p>");
+        assert_eq!(e["isReminderOn"], true);
+    }
+    // The later change is kept, and goes at the next round.
+    until(cx, "the round over", |cx| {
+        app.read_with(cx, |a, _| match &a.phase {
+            Phase::Main(s) => s.agenda.outside_busy.is_empty(),
+            _ => false,
+        })
+    });
+    assert!(local(cx, "Client review (cut 3)").is_some());
+    app.update(cx, cleis_app::outlook::read_accounts);
+    until(cx, "the later change sent", |_| {
+        st.events.lock().unwrap()["cal-a"]
+            .iter()
+            .any(|e| e["subject"] == "Client review (cut 3)")
     });
     // A new event in Outlook's calendar, with a Teams meeting.
     let home = app.read_with(cx, |a, _| match &a.phase {

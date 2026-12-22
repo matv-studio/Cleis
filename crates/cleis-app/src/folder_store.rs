@@ -45,6 +45,10 @@ impl Store for LocalStore {
     }
 
     fn write(&mut self, rel: &str, bytes: &[u8]) -> Result<(), String> {
+        // A share not mounted, a disk taken out: never made anew at its place.
+        if !self.0.is_dir() {
+            return Err(crate::trf!("{} cannot be reached", self.0.display()));
+        }
         let path = self.0.join(rel);
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
@@ -261,7 +265,12 @@ impl Store for SftpStore {
         let path = self.full(rel);
         self.with(|s, rt| {
             rt.block_on(async {
-                if !s.try_exists(path.clone()).await.unwrap_or(false) {
+                // An error is not "none": the folder would be taken for empty.
+                if !s
+                    .try_exists(path.clone())
+                    .await
+                    .map_err(|e| format!("{path}: {e}"))?
+                {
                     return Ok(None);
                 }
                 s.read(path.clone())
@@ -276,7 +285,11 @@ impl Store for SftpStore {
         let path = self.full(rel);
         self.with(|s, rt| {
             rt.block_on(async {
-                if !s.try_exists(path.clone()).await.unwrap_or(false) {
+                if !s
+                    .try_exists(path.clone())
+                    .await
+                    .map_err(|e| format!("{path}: {e}"))?
+                {
                     return Ok(vec![]);
                 }
                 let dir = s

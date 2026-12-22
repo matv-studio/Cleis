@@ -1200,6 +1200,141 @@ pub fn from_graph(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
     })
 }
 
+/// `e` with what `i` shows in its place: the event as it is in the account now.
+fn as_there(e: &crate::work::Event, i: Instance) -> crate::work::Event {
+    let mut was = e.clone();
+    was.title = i.title;
+    was.notes = i.notes;
+    was.day = i.day;
+    was.end_day = i.end_day;
+    was.start = i.start;
+    was.end = i.end;
+    was.private = i.private;
+    was.place.clear();
+    if let Some(o) = was.outside.as_mut() {
+        o.place = i.place;
+    }
+    was
+}
+
+/// The fields of `new` that `old` has not the same; `together` go all when one of them differs.
+fn differing(
+    new: serde_json::Value,
+    old: &serde_json::Value,
+    together: &[&str],
+) -> serde_json::Map<String, serde_json::Value> {
+    let serde_json::Value::Object(new) = new else {
+        return Default::default();
+    };
+    let moved = together.iter().any(|k| new.get(*k) != old.get(*k));
+    new.into_iter()
+        .filter(|(k, v)| {
+            if together.contains(&k.as_str()) {
+                moved
+            } else {
+                old.get(k) != Some(v)
+            }
+        })
+        .collect()
+}
+
+/// 22/12/2026 (audit): what Cleis changed of an event of an account, `now` being that event as
+/// Graph has it: only these fields are sent. All of them were: moving a meeting in Cleis put
+/// the 255 characters Cleis reads of its text in place of the whole of it, took its Teams
+/// link away (Graph: "Inadvertently removing the meeting blob from the body would disable
+/// meeting online") and turned its reminder off.
+pub fn graph_change(
+    now: &serde_json::Value,
+    e: &crate::work::Event,
+    local: ToLocal,
+    to_utc: ToUtc,
+) -> serde_json::Value {
+    let Some(i) = from_graph(now, local) else {
+        return serde_json::json!({});
+    };
+    let was = as_there(e, i);
+    let old = to_graph(&was, to_utc, false);
+    let mut v = differing(
+        to_graph(e, to_utc, false),
+        &old,
+        &["start", "end", "isAllDay"],
+    );
+    // A place emptied in Cleis.
+    if e.place.is_empty()
+        && e.outside.as_ref().is_none_or(|o| o.place.is_none())
+        && old.get("location").is_some()
+    {
+        v.insert("location".into(), serde_json::json!({ "displayName": "" }));
+    }
+    if v.contains_key("body") {
+        v.insert("body".into(), graph_body(now, &e.notes));
+    }
+    serde_json::Value::Object(v)
+}
+
+/// The text typed in Cleis, with what Cleis does not show of the one there: the block that
+/// joins the online meeting, or the rest of a long text (Cleis reads its first 255 characters).
+fn graph_body(now: &serde_json::Value, notes: &str) -> serde_json::Value {
+    let html = now["body"]["content"].as_str().unwrap_or_default();
+    let is_html = now["body"]["contentType"].as_str() != Some("text");
+    let online = now["isOnlineMeeting"].as_bool() == Some(true)
+        || now["onlineMeeting"].is_object()
+        || now["onlineMeetingUrl"]
+            .as_str()
+            .is_some_and(|u| !u.is_empty());
+    let long = now["bodyPreview"]
+        .as_str()
+        .is_some_and(|p| p.chars().count() >= 250);
+    if !is_html || html.trim().is_empty() || !(online || long) {
+        return serde_json::json!({ "contentType": "text", "content": notes });
+    }
+    // Outlook's own line before the block of a meeting.
+    const LINE: &str = "____________________";
+    let kept = html
+        .find(LINE)
+        .filter(|_| !long)
+        .map(|at| {
+            let from = html[..at].rfind("<div").unwrap_or(at);
+            &html[from..]
+        })
+        .unwrap_or(html);
+    let mine = notes.find(LINE).map_or(notes, |at| &notes[..at]);
+    let mut text = String::new();
+    for c in mine.trim_end().chars() {
+        match c {
+            '&' => text.push_str("&amp;"),
+            '<' => text.push_str("&lt;"),
+            '>' => text.push_str("&gt;"),
+            '\n' => text.push_str("<br>"),
+            '\r' => {}
+            c => text.push(c),
+        }
+    }
+    serde_json::json!({ "contentType": "html", "content": format!("<div>{text}</div><br>{kept}") })
+}
+
+/// [`graph_change`] for Google Calendar.
+pub fn google_change(
+    now: &serde_json::Value,
+    e: &crate::work::Event,
+    local: ToLocal,
+    to_utc: ToUtc,
+) -> serde_json::Value {
+    let Some(i) = from_google(now, local) else {
+        return serde_json::json!({});
+    };
+    let was = as_there(e, i);
+    let old = to_google(&was, to_utc, false);
+    let mut v = differing(to_google(e, to_utc, false), &old, &["start", "end"]);
+    if e.place.is_empty()
+        && e.outside.as_ref().is_none_or(|o| o.place.is_none())
+        && old.get("location").is_some()
+    {
+        v.insert("location".into(), "".into());
+    }
+    serde_json::Value::Object(v)
+}
+
 /// An event written for Graph (a new one, or the fields changed of one): times in UTC.
 pub fn to_graph(e: &crate::work::Event, to_utc: ToUtc, teams: bool) -> serde_json::Value {
     let iso = |unix: i64| {
@@ -1806,5 +1941,69 @@ mod google_id_tests {
         );
         assert_eq!(tx_of_google_id("abc123"), None);
         assert_eq!(google_id("other"), None);
+    }
+
+    /// Audit of 22/12/2026: a meeting moved in Cleis keeps its text, its Teams block, its
+    /// reminder; a note typed keeps the block.
+    #[test]
+    fn only_what_changed_is_sent() {
+        // UTC+1.
+        let local = &|u: i64| {
+            let t = u + 3600;
+            (t.div_euclid(86_400), (t.rem_euclid(86_400) / 60) as u16)
+        };
+        let utc = &|d: i64, m: u16| d * 86_400 + i64::from(m) * 60 - 3600;
+        let html = "<html><body><div>Agenda</div><div>________________________________</div>\
+                    <div>Join: https://teams.microsoft.com/l/meetup-join/x</div></body></html>";
+        let now = serde_json::json!({
+            "id": "1", "subject": "Review", "isOrganizer": true, "isOnlineMeeting": true,
+            "bodyPreview": "Agenda", "body": { "contentType": "html", "content": html },
+            "start": { "dateTime": "2026-12-22T09:00:00", "timeZone": "UTC" },
+            "end": { "dateTime": "2026-12-22T10:00:00", "timeZone": "UTC" },
+            "location": { "displayName": "Studio" }, "sensitivity": "normal",
+            "isReminderOn": true, "reminderMinutesBeforeStart": 15,
+        });
+        let i = from_graph(&now, local).unwrap();
+        let mut e = crate::work::Event {
+            title: i.title.clone(),
+            notes: i.notes.clone(),
+            day: i.day,
+            end_day: i.end_day,
+            start: i.start,
+            end: i.end,
+            outside: Some(crate::outside::OutsideRef {
+                place: i.place.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(graph_change(&now, &e, local, utc), serde_json::json!({}));
+        e.start = Some(14 * 60);
+        e.end = Some(15 * 60);
+        let v = graph_change(&now, &e, local, utc);
+        let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["end", "isAllDay", "start"]);
+        e.notes = "Agenda <new>".into();
+        let v = graph_change(&now, &e, local, utc);
+        let body = v["body"]["content"].as_str().unwrap();
+        assert!(body.starts_with("<div>Agenda &lt;new&gt;</div>"), "{body}");
+        assert!(body.contains("meetup-join/x"));
+        assert_eq!(body.matches("Agenda").count(), 1);
+
+        let now = serde_json::json!({
+            "id": "1", "summary": "Review", "description": "Agenda", "location": "Studio",
+            "start": { "dateTime": "2026-12-22T10:00:00+01:00" },
+            "end": { "dateTime": "2026-12-22T11:00:00+01:00" }, "visibility": "default",
+        });
+        let mut e2 = e.clone();
+        (e2.start, e2.end, e2.notes) = (Some(600), Some(660), "Agenda".into());
+        assert_eq!(google_change(&now, &e2, local, utc), serde_json::json!({}));
+        e2.title = "Review 2".into();
+        e2.outside.as_mut().unwrap().place = None;
+        assert_eq!(
+            google_change(&now, &e2, local, utc),
+            serde_json::json!({ "summary": "Review 2", "location": "" })
+        );
     }
 }

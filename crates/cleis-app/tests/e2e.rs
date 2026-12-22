@@ -17778,6 +17778,22 @@ fn project_tasks_like_my_tasks(cx: &mut TestAppContext) {
     page_scroll(cx, h, 600.);
     act(cx, h, |w, cx| w.click(format!("lib-task-{task}"), cx));
     assert!(!window_has(cx, h, &format!("lib-sub-add-{task}")), "folded");
+    // 22/12/2026 (audit): ticked from the page, taken back by Ctrl+Z there, and made again.
+    let done = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let k = s.agenda.tasks.iter().find(|k| k.id == task).unwrap();
+            k.done.is_some()
+        })
+    };
+    let was = done(cx);
+    act(cx, h, |w, cx| w.click(format!("lib-task-check-{task}"), cx));
+    assert_ne!(done(cx), was);
+    assert!(app.update(cx, |a, cx| a.lib_undo(false, cx)));
+    assert_eq!(done(cx), was);
+    assert!(app.update(cx, |a, cx| a.lib_undo(true, cx)));
+    assert_ne!(done(cx), was);
+    assert!(app.update(cx, |a, cx| a.lib_undo(false, cx)));
     // The right-click's Edit opens the form.
     act(cx, h, |w, cx| w.right_click(format!("lib-task-{task}"), cx));
     act(cx, h, |w, cx| w.click("cx-work-open", cx));

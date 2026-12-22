@@ -76,6 +76,9 @@ pub struct SyncConfig {
     pub kept: Kept,
     /// D-173: the place's file version as last read or written (not read again unchanged).
     pub version: Option<String>,
+    /// The versions kept by an earlier Cleis forgotten once (see [`load_config`]).
+    #[serde(default)]
+    pub read_again: bool,
     /// Last try, successful or not: paces automatic syncs (not saved).
     #[serde(skip)]
     pub last_attempt: Option<i64>,
@@ -101,6 +104,7 @@ impl Default for SyncConfig {
             copies: vec![],
             kept: Kept::default(),
             version: None,
+            read_again: true,
             last_attempt: None,
             busy: false,
         }
@@ -226,17 +230,48 @@ pub fn folder_round(
     place: &Path,
     left: &cleis_store::LeftOut,
 ) -> Result<(cleis_store::SyncReport, cleis_store::LeftOut), String> {
-    let (r, kept, plan) = vault
+    let (mut r, kept, mut plan) = vault
         .sync_with_place(place, left, true)
         .map_err(|e| e.to_string())?;
-    if !plan.is_empty() {
-        for (id, space, sealed) in crate::remote::carry_out_folder(place, &plan)? {
-            vault
-                .put_piece(&id, &space, &sealed)
-                .map_err(|e| e.to_string())?;
+    for get in parts(&mut plan) {
+        for (x, sealed) in crate::remote::carry_out_folder(place, &get)? {
+            vault.put_piece(&x, &sealed).map_err(|e| e.to_string())?;
+            r.received += 1;
         }
     }
     Ok((r, kept))
+}
+
+/// What a sync has to move, in turns: all that is written and taken away, then the pieces to
+/// read, a few at a time (never all in memory).
+fn parts(plan: &mut cleis_store::FilesPlan) -> Vec<cleis_store::FilesPlan> {
+    let get = std::mem::take(&mut plan.get);
+    let mut out = vec![];
+    if !plan.is_empty() {
+        out.push(std::mem::take(plan));
+    }
+    out.extend(get.chunks(8).map(|g| cleis_store::FilesPlan {
+        get: g.to_vec(),
+        ..Default::default()
+    }));
+    out
+}
+
+/// Where a round writes what it sends: not in the copy read from the place, which stays as it
+/// was read (a temporary file, sealed as the vault is). 22/12/2026: merged in the copy itself, a send that failed (or Cleis closed
+/// meanwhile) left there a file taken for the place's own, and nothing was sent any more.
+fn outgoing(cache: &Path) -> Result<PathBuf, String> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let out = std::env::temp_dir().join(format!(
+        "cleis-out-{}-{}.cleis",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_file(&out);
+    if cache.exists() {
+        std::fs::copy(cache, &out).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }
 
 /// Local copy of a copy place's remote file.
@@ -263,6 +298,14 @@ pub fn load_config(vault: &Path) -> SyncConfig {
     if c.device.is_empty() {
         c.device = uuid::Uuid::new_v4().to_string();
         save_config(vault, &c);
+    }
+    // Before 0.5.8 the local copy of a place could hold what was never sent there: read again.
+    if !c.read_again {
+        c.read_again = true;
+        c.version = None;
+        for x in &mut c.copies {
+            x.version = None;
+        }
     }
     c
 }
@@ -730,6 +773,7 @@ impl CleisApp {
 
     /// `quiet`: automatic sync, only errors and received changes are shown.
     pub fn sync(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        self.stack_ready();
         let Some(s) = self.session() else { return };
         let Some(place) = s.sync.place.clone() else {
             return;
@@ -744,6 +788,16 @@ impl CleisApp {
             s.sync.kept = Kept::from_left(kept);
             r
         });
+        // Read again after an error too: what came before it is in the vault.
+        if r.as_ref().map_or(true, |r| r.received > 0)
+            && let Err(e) = reload(s)
+        {
+            s.sync.last_error = Some(e.to_string());
+        }
+        // The rest of the files a second later.
+        if r.as_ref().is_ok_and(|r| r.more) {
+            s.sync.last_attempt = None;
+        }
         self.sync_done(quiet, r, cx);
     }
 
@@ -800,13 +854,24 @@ impl CleisApp {
         for c in s.sync.copies.iter_mut() {
             match &c.remote {
                 None => match folder_round(&mut s.vault, &c.place, &c.kept.left()) {
-                    Ok((r, kept)) => {
+                    Ok((mut r, kept)) => {
+                        while r.more {
+                            match folder_round(&mut s.vault, &c.place, &kept) {
+                                Ok((next, _)) => {
+                                    r.received += next.received;
+                                    r.more = next.more;
+                                }
+                                Err(_) => break,
+                            }
+                        }
                         c.kept = Kept::from_left(kept);
                         received += r.received;
                         c.last_sync = Some(cleis_core::now());
                         c.last_error = None;
                     }
                     Err(e) => {
+                        // What came before the error is in the vault.
+                        received += 1;
                         c.last_error = Some(e.to_string());
                         s.toast = Some(
                             crate::trf!("Not synced with {}: {}", c.provider.name(), e).into(),
@@ -853,14 +918,12 @@ impl CleisApp {
                 this.update(cx, |app, cx| {
                     let path = app.path.clone();
                     let Some(s) = app.session() else { return };
-                    let mut got = 0;
                     if let Some(c) = s.sync.copies.iter_mut().find(|c| c.id == id) {
                         c.busy = false;
                         match outcome {
-                            Ok((r, kept, version)) => {
+                            Ok((_, kept, version)) => {
                                 c.kept = Kept::from_left(kept);
                                 c.version = version;
-                                got = r.received;
                                 c.last_sync = Some(cleis_core::now());
                                 c.last_error = None;
                             }
@@ -872,9 +935,6 @@ impl CleisApp {
                                 c.last_error = Some(e);
                             }
                         }
-                    }
-                    if got > 0 {
-                        let _ = reload(s);
                     }
                     save_config(&path, &s.sync);
                     cx.notify();
@@ -965,11 +1025,6 @@ impl CleisApp {
             Ok(r) => {
                 s.sync.last_sync = Some(cleis_core::now());
                 s.sync.last_error = None;
-                if r.received > 0
-                    && let Err(e) = reload(s)
-                {
-                    s.sync.last_error = Some(e.to_string());
-                }
                 // Mockup 86: a sync asked for says "Devices synced", framed green.
                 let msg: Option<String> = if r.created {
                     Some(tr("Copy created in the sync place").into())
@@ -1029,15 +1084,39 @@ impl CleisApp {
         self.backup(false, cx);
     }
 
+    /// The copy is written away from the interface (it holds the Library's files).
     pub fn backup(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        self.stack_ready();
         let vault_path = self.path.clone();
         let Some(s) = self.session() else { return };
+        if s.backing_up {
+            return;
+        }
+        let Some(copier) = s.vault.copier() else {
+            return;
+        };
+        s.backing_up = true;
         let dir = backups_dir(&vault_path);
         let now = cleis_core::now();
         let file = dir.join(format!("vault-{}.cleis", stamp(now)));
-        let r = std::fs::create_dir_all(&dir)
-            .map_err(|e| e.to_string())
-            .and_then(|()| s.vault.copy_to(&file).map_err(|e| e.to_string()));
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    copier.copy_to(&file).map_err(|e| e.to_string())
+                })
+                .await;
+            this.update(cx, |app, cx| app.backed_up(quiet, now, r, cx))
+                .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn backed_up(&mut self, quiet: bool, now: i64, r: Result<(), String>, cx: &mut Context<Self>) {
+        let vault_path = self.path.clone();
+        let Some(s) = self.session() else { return };
+        s.backing_up = false;
         match r {
             Ok(()) => {
                 s.backup_failed = None;
@@ -1072,6 +1151,7 @@ impl CleisApp {
         !self.demo
             && !self.no_shortcuts
             && s.gate.is_none()
+            && !s.backing_up
             && s.backup_failed
                 .is_none_or(|t| cleis_core::now() - t >= 3_600)
             && s.sync
@@ -1342,39 +1422,66 @@ async fn remote_round(
         .ok();
         secret = next;
     }
-    for _ in 0..3 {
+    // What every turn received: a turn begun again (the file changed meanwhile, files left)
+    // does not forget what the one before took in.
+    let mut received = 0;
+    let mut tries = 0;
+    while tries < 3 {
         let (r, c, sec, k) = (remote.clone(), cache.clone(), secret.clone(), known.clone());
-        let version = match cx
-            .background_spawn(async move { read_place(&r, &sec, &c, k.as_deref()) })
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return Err(e.to_string()),
-        };
+        let (version, out) = cx
+            .background_spawn(async move {
+                let v = read_place(&r, &sec, &c, k.as_deref()).map_err(|e| e.to_string())?;
+                Ok::<_, String>((v, outgoing(&c)?))
+            })
+            .await?;
         let merged = this
-            .update(cx, |app, _| {
+            .update(cx, |app, cx| {
+                app.stack_ready();
                 app.session().map(|s| {
-                    s.vault
-                        .sync_with_place(&cache, &left, true)
-                        .map_err(|e| e.to_string())
+                    let r = s
+                        .vault
+                        .sync_with_place(&out, &left, true)
+                        .map_err(|e| e.to_string());
+                    // Shown at once: an item left as it was before would be written over
+                    // what was received.
+                    if r.as_ref().map_or(true, |r| r.0.received > 0) {
+                        let _ = reload(s);
+                        cx.notify();
+                    }
+                    r
                 })
             })
             .ok()
             .flatten()
             .ok_or_else(|| tr("Cleis is locked").to_owned())?;
-        let (rep, kept, plan) = merged?;
+        let (mut rep, kept, mut plan) = merged?;
+        received += rep.received;
+        rep.received = received;
         // D-173: the Library's pieces moved beside the vault before it is written.
-        if !plan.is_empty() {
+        let mut late = Ok(());
+        for part in parts(&mut plan) {
             let (r, sec) = (remote.clone(), secret.clone());
+            let reading = !part.get.is_empty();
             let got = cx
-                .background_spawn(async move { crate::remote::carry_out(&r, &sec, &plan) })
+                .background_spawn(async move { crate::remote::carry_out(&r, &sec, &part) })
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string());
+            let got = match got {
+                Ok(g) => g,
+                // Files not read now are read at a later sync; the vault goes on.
+                Err(e) if reading => {
+                    late = Err(e);
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
+            received += got.len();
+            rep.received = received;
             if !got.is_empty() {
                 this.update(cx, |app, _| {
                     if let Some(s) = app.session() {
-                        for (id, space, sealed) in &got {
-                            let _ = s.vault.put_piece(id, space, sealed);
+                        for (x, sealed) in &got {
+                            let _ = s.vault.put_piece(x, sealed);
                         }
                     }
                 })
@@ -1382,18 +1489,32 @@ async fn remote_round(
             }
         }
         if rep.sent == 0 && !rep.created {
+            let _ = std::fs::remove_file(&out);
+            if rep.more {
+                known = version;
+                continue;
+            }
+            late?;
             return Ok((rep, kept, version));
         }
-        let (r, c, sec) = (remote.clone(), cache.clone(), secret.clone());
-        match cx
-            .background_spawn(async move { crate::remote::upload(&r, &sec, &c, version) })
-            .await
-        {
-            Ok(()) => return Ok((rep, kept, None)),
+        let (r, sec) = (remote.clone(), secret.clone());
+        let sent = cx
+            .background_spawn(async move {
+                let sent = crate::remote::upload(&r, &sec, &out, version);
+                let _ = std::fs::remove_file(&out);
+                sent
+            })
+            .await;
+        match sent {
+            Ok(()) if rep.more => known = None,
+            Ok(()) => {
+                late?;
+                return Ok((rep, kept, None));
+            }
             Err(crate::remote::RemoteError::Conflict) => {
                 outcome = Err(tr("the file kept changing; try again").into());
                 known = None;
-                continue;
+                tries += 1;
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -1492,28 +1613,36 @@ fn blocking_round(
     known: Option<String>,
 ) -> Result<(cleis_store::LeftOut, Option<String>), String> {
     let mut known = known;
-    for _ in 0..3 {
+    let mut tries = 0;
+    while tries < 3 {
         let version =
             read_place(remote, secret, cache, known.as_deref()).map_err(|e| e.to_string())?;
-        let (rep, kept, plan) = vault
-            .sync_with_place(cache, left, true)
+        let out = outgoing(cache)?;
+        let (rep, kept, mut plan) = vault
+            .sync_with_place(&out, left, true)
             .map_err(|e| e.to_string())?;
-        if !plan.is_empty() {
-            let got = crate::remote::carry_out(remote, secret, &plan).map_err(|e| e.to_string())?;
-            for (id, space, sealed) in got {
-                vault
-                    .put_piece(&id, &space, &sealed)
-                    .map_err(|e| e.to_string())?;
+        for part in parts(&mut plan) {
+            let got = crate::remote::carry_out(remote, secret, &part).map_err(|e| e.to_string())?;
+            for (x, sealed) in got {
+                vault.put_piece(&x, &sealed).map_err(|e| e.to_string())?;
             }
         }
         if rep.sent == 0 && !rep.created {
+            let _ = std::fs::remove_file(&out);
+            if rep.more {
+                known = version;
+                continue;
+            }
             return Ok((kept, version));
         }
-        match crate::remote::upload(remote, secret, cache, version) {
+        let sent = crate::remote::upload(remote, secret, &out, version);
+        let _ = std::fs::remove_file(&out);
+        match sent {
+            Ok(()) if rep.more => known = None,
             Ok(()) => return Ok((kept, None)),
             Err(crate::remote::RemoteError::Conflict) => {
                 known = None;
-                continue;
+                tries += 1;
             }
             Err(e) => return Err(e.to_string()),
         }

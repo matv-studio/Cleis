@@ -894,6 +894,11 @@ impl CleisApp {
         if !o.m.in_folder() || o.state.is_none() || o.pin.is_some() {
             return;
         }
+        // 22/12/2026 (audit): a copy not wholly here yet (this computer just joined): what it
+        // lacks would be taken for deleted there, and erased here.
+        if o.partial || !o.full.is_empty() {
+            return;
+        }
         let (key, org) = (o.m.key(), o.m.org);
         let Some(mut c) = shared_of(s, &key)
             .filter(|c| !c.spaces.is_empty() || !c.pages.is_empty() || c.calendar)

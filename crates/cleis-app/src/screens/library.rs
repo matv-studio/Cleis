@@ -232,6 +232,10 @@ pub enum SlashMode {
 /// The tree's children by space and parent (`kids_of`).
 pub type KidsIndex = std::collections::HashMap<(SpaceId, Option<PageId>), Vec<PageId>>;
 
+/// In the Library's order of steps, a change of a task or an event made from it
+/// (`UndoStep::library`).
+pub const CALENDAR_STEP: PageId = PageId(uuid::Uuid::nil());
+
 #[derive(Default)]
 pub struct LibraryUi {
     /// The tree's children by parent, made once per drawing of the sidebar (02/12/2026: each
@@ -5401,6 +5405,7 @@ impl CleisApp {
         // (one action on several pages) go with it.
         let mut done: Vec<(PageId, std::collections::HashSet<PageId>)> = vec![];
         let mut tag = None;
+        let mut tasks = false;
         loop {
             let stack = if redo {
                 &mut s.library.redo_order
@@ -5413,6 +5418,25 @@ impl CleisApp {
                 _ => {}
             }
             let Some((p, t)) = stack.pop() else { break };
+            if p == CALENDAR_STEP {
+                let last = if redo {
+                    s.agenda.redo.last()
+                } else {
+                    s.agenda.undo.last()
+                };
+                // Taken back in the Calendar meanwhile: the step before.
+                if last.is_none_or(|x| x.library != Some(t)) {
+                    continue;
+                }
+                if redo {
+                    s.library.undo_order.push((p, t));
+                } else {
+                    s.library.redo_order.push((p, t));
+                }
+                tag = Some(t);
+                tasks = true;
+                continue;
+            }
             // The folders and tables the page showed before the step (08/12/2026: taken
             // after it, they never differed, and a table or folder stayed in the trash).
             let before = folder_targets(s, p);
@@ -5429,6 +5453,15 @@ impl CleisApp {
                 tag = Some(t);
                 done.push((p, before));
             }
+        }
+        if tasks {
+            self.agenda_undo(redo, cx);
+        }
+        let Some(s) = self.session() else {
+            return false;
+        };
+        if done.is_empty() && tasks {
+            return true;
         }
         if done.is_empty() {
             let Some(id) = s.library.open else {

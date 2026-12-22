@@ -161,6 +161,32 @@ fn write(p: &Place, token: &str, bytes: &[u8], version: Version) -> Result<(), R
     }
 }
 
+/// The files' pieces written beside the vault, and those taken away (as the computer does,
+/// `cleis_app::remote::carry_out`).
+fn pieces(p: &Place, token: &str, plan: &cleis_store::FilesPlan) -> Result<(), String> {
+    let at = |name: &str| Place {
+        file: {
+            let stem = p.file.rsplit_once('.').map_or(p.file.as_str(), |x| x.0);
+            format!("{stem}.f.{name}")
+        },
+        ..p.clone()
+    };
+    for (name, _, sealed) in &plan.put {
+        match write(&at(name), token, sealed, None) {
+            Ok(()) | Err(RemoteError::Conflict) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    for name in &plan.drop {
+        let q = at(name);
+        let _ = match q.cloud {
+            Cloud::Microsoft => cloud::onedrive_delete(&q.api, q.folder.as_ref(), &q.file, token),
+            Cloud::Google => cloud::gdrive_delete(&q.api, q.folder.as_ref(), &q.file, token),
+        };
+    }
+    Ok(())
+}
+
 /// The first launch (78d): open a vault from a place, or try the demo.
 #[derive(Default)]
 pub struct Welcome {
@@ -720,8 +746,10 @@ async fn round(
         })
         .ok();
     }
-    let mut known = place.version.clone();
-    for _ in 0..3 {
+    // What every turn received, a turn begun again included.
+    let mut received = 0;
+    let mut tries = 0;
+    while tries < 3 {
         let (p, token, to) = (place.clone(), secret.token.clone(), cache.to_owned());
         let version = cx
             .background_spawn(async move {
@@ -736,21 +764,34 @@ async fn round(
                 }
             })
             .await?;
-        known = version.clone().or(known);
         let left = place.left_out();
         let merged = this
             .update(cx, |this, _| {
                 this.session().map(|s| {
-                    s.vault
+                    let r = s
+                        .vault
                         .sync_with_place(cache, &left, true)
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| e.to_string());
+                    // Shown at once, whatever happens to what is sent next.
+                    if r.as_ref().map_or(true, |r| r.0.received > 0) {
+                        crate::app::reload(s);
+                    }
+                    r
                 })
             })
             .ok()
             .flatten()
             .ok_or_else(|| "Cleis is locked".to_owned())?;
-        // The Library's files stay at the place (D-173): the phone has none to move there.
-        let (rep, kept, _plan) = merged?;
+        // The Library's files stay at the place (D-173): the phone does not read them, and
+        // sends the pictures added on it.
+        let (mut rep, kept, plan) = merged?;
+        received += rep.received;
+        rep.received = received;
+        if !plan.put.is_empty() || !plan.drop.is_empty() {
+            let (p, token) = (place.clone(), secret.token.clone());
+            cx.background_spawn(async move { pieces(&p, &token, &plan) })
+                .await?;
+        }
         if rep.sent == 0 && !rep.created {
             return Ok((rep, kept, version));
         }
@@ -760,12 +801,12 @@ async fn round(
             .background_spawn(async move { write(&p, &token, &bytes, version) })
             .await
         {
+            Ok(()) if rep.more => {}
             Ok(()) => return Ok((rep, kept, None)),
-            Err(RemoteError::Conflict) => continue,
+            Err(RemoteError::Conflict) => tries += 1,
             Err(e) => return Err(e.to_string()),
         }
     }
-    let _ = known;
     Err(tr("The place kept changing: try again").into())
 }
 

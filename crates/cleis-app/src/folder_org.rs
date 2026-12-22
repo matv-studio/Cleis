@@ -112,7 +112,7 @@ pub struct Engine {
     signing: SigningKeyPair,
     app: Option<Arc<seamline_server::App>>,
     applied: Vec<OpKey>,
-    cache: HashMap<String, OpFile>,
+    cache: HashMap<String, Arc<OpFile>>,
 }
 
 fn answer(status: u16, error: &str, message: &str) -> Answer {
@@ -175,7 +175,7 @@ impl Engine {
             cache: HashMap::new(),
         };
         e.rebuild()?;
-        e.refresh();
+        e.refresh()?;
         Ok(e)
     }
 
@@ -288,16 +288,11 @@ impl Engine {
     }
 
     /// Every operation in the folder, sorted (files being written are skipped till complete).
-    fn scan(&mut self) -> Vec<OpFile> {
+    /// An error when the folder cannot be listed whole: never a part of it taken for all.
+    fn scan(&mut self) -> Result<Vec<Arc<OpFile>>, String> {
         let mut out = vec![];
-        let Ok(dirs) = self.store.list("ops") else {
-            return out;
-        };
-        for d in dirs {
-            let Ok(files) = self.store.list(&format!("ops/{d}")) else {
-                continue;
-            };
-            for f in files {
+        for d in self.store.list("ops")? {
+            for f in self.store.list(&format!("ops/{d}"))? {
                 if !f.ends_with(".json") {
                     continue;
                 }
@@ -315,48 +310,99 @@ impl Engine {
                 else {
                     continue;
                 };
+                let op = Arc::new(op);
                 self.cache.insert(rel, op.clone());
                 out.push(op);
             }
         }
-        out.sort_by_key(OpFile::key);
-        out
+        out.sort_by_key(|o| o.key());
+        Ok(out)
     }
 
     /// The copy from the folder's start, all operations replayed.
     fn rebuild(&mut self) -> Result<(), String> {
-        self.app = None;
-        let _ = std::fs::remove_dir_all(&self.replica);
-        std::fs::create_dir_all(&self.replica).map_err(|e| e.to_string())?;
+        // Read first: a folder that does not answer leaves the copy as it is.
         let genesis = self
             .store
             .read(GENESIS)?
             .ok_or_else(|| crate::trf!("No Cleis organization in {}", self.label))?;
+        self.app = None;
+        self.applied.clear();
+        let _ = std::fs::remove_dir_all(&self.replica);
+        std::fs::create_dir_all(&self.replica).map_err(|e| e.to_string())?;
         std::fs::write(self.replica.join(seamline_server::DB_FILE), genesis)
             .map_err(|e| e.to_string())?;
         self.app = Some(seamline_server::App::open(&self.replica).map_err(|e| e.to_string())?);
-        self.applied.clear();
         Ok(())
     }
 
     /// Applies what is new in the folder; returns the answers of the operations applied now.
-    fn refresh(&mut self) -> Vec<(OpKey, Answer)> {
-        let ops = self.scan();
-        let keys: Vec<OpKey> = ops.iter().map(OpFile::key).collect();
-        if !keys.starts_with(&self.applied) {
+    fn refresh(&mut self) -> Result<Vec<(OpKey, Answer)>, String> {
+        let ops = self.scan()?;
+        let known = self.applied.len();
+        let same = known <= ops.len()
+            && self
+                .applied
+                .iter()
+                .zip(&ops)
+                .all(|(k, o)| k.0 == o.at && k.2 == o.seq && k.1 == o.signer);
+        if self.app.is_none() || !same {
             // An operation arrived late, before others already applied: start again.
-            if self.rebuild().is_err() {
-                return vec![];
-            }
+            self.rebuild()?;
         }
-        let new: Vec<OpFile> = ops[self.applied.len()..].to_vec();
         let mut answers = vec![];
-        for op in new {
-            let a = self.apply(&op);
-            self.applied.push(op.key());
+        for op in &ops[self.applied.len()..] {
+            let a = self.apply(op);
             answers.push((op.key(), a));
         }
-        answers
+        self.applied.extend(answers.iter().map(|(k, _)| k.clone()));
+        Ok(answers)
+    }
+
+    /// Where what this app has read of the copy is noted, beside it.
+    fn read_file(&self) -> PathBuf {
+        self.replica.with_extension("read.json")
+    }
+
+    fn digest(&self, n: usize) -> Option<String> {
+        let mut all = String::new();
+        for (at, signer, seq) in self.applied.get(..n)? {
+            all.push_str(&format!("{at} {signer} {seq}\n"));
+        }
+        Some(seamline_crypto::hex(&sha256(all.as_bytes())))
+    }
+
+    /// 22/12/2026 (audit): the copy numbers its changes as it replays them. An operation that
+    /// arrives late moves the numbers of those after it: what this app has read "up to 12" is
+    /// then no longer what it was, and the late change would never be given to it. When the
+    /// operations it read are not the same any more, it reads from the start.
+    fn read_from(&self, body: &[u8]) -> Vec<u8> {
+        let Ok(mut p) = serde_json::from_slice::<cleis_core::org::Pull>(body) else {
+            return body.to_vec();
+        };
+        let known: Option<(u64, usize, String)> = std::fs::read(self.read_file())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let holds = known.is_some_and(|(seq, n, digest)| {
+            seq == p.since && self.digest(n).is_some_and(|d| d == digest)
+        });
+        if p.since == 0 || holds {
+            return body.to_vec();
+        }
+        p.since = 0;
+        serde_json::to_vec(&p).unwrap_or_else(|_| body.to_vec())
+    }
+
+    fn note_read(&self, a: &Answer) {
+        let Ok(c) = serde_json::from_slice::<cleis_core::org::Changes>(&a.body) else {
+            return;
+        };
+        let n = self.applied.len();
+        if let Some(d) = self.digest(n)
+            && let Ok(b) = serde_json::to_vec(&(c.seq, n, d))
+        {
+            let _ = crate::remote::write_atomic(&self.read_file(), &b);
+        }
     }
 
     /// One operation, if its signature and its signer hold.
@@ -412,13 +458,22 @@ impl Engine {
 
     /// A change: signed into this member's subfolder, then replayed with the others'.
     fn write_op(&mut self, method: &str, path: &str, body: &[u8]) -> Answer {
+        // Dated after everything the folder holds now, not after the last look at it.
+        if let Err(e) = self.refresh() {
+            return answer(500, "folder", &e);
+        }
         let dir = self.my_dir();
-        let seq = self
-            .store
-            .list(&dir)
-            .unwrap_or_default()
+        // Never a number already taken: that file would be written over, and the change it
+        // holds lost for everyone.
+        let mine = match self.store.list(&dir) {
+            Ok(l) => l,
+            Err(e) => return answer(500, "folder", &e),
+        };
+        let signer = B64.encode(&self.signing.verifying_key().0);
+        let seq = mine
             .iter()
             .filter_map(|f| f.strip_suffix(".json").and_then(|s| s.parse::<u64>().ok()))
+            .chain(self.applied.iter().filter(|k| k.1 == signer).map(|k| k.2))
             .max()
             .unwrap_or(0)
             + 1;
@@ -436,7 +491,7 @@ impl Engine {
             method: method.into(),
             path: path.into(),
             body: B64.encode(body),
-            signer: B64.encode(&self.signing.verifying_key().0),
+            signer,
             sig: String::new(),
         };
         op.sig = B64.encode(&self.signing.sign(OP_DOMAIN, &op.signed()));
@@ -446,11 +501,10 @@ impl Engine {
             return answer(500, "folder", &e);
         }
         let key = op.key();
-        let mine = self
-            .refresh()
-            .into_iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, a)| a);
+        let mine = match self.refresh() {
+            Ok(all) => all.into_iter().find(|(k, _)| *k == key).map(|(_, a)| a),
+            Err(e) => Some(answer(500, "folder", &e)),
+        };
         let a = mine.unwrap_or_else(|| answer(500, "folder", "The change was not applied"));
         if a.status >= 400 {
             // Refused here, so refused on every copy: nothing to keep.
@@ -476,12 +530,20 @@ impl Engine {
         if method == "POST" && !READS.contains(&path) {
             return self.write_op(method, path, body);
         }
-        self.refresh();
+        if let Err(e) = self.refresh() {
+            return answer(500, "folder", &e);
+        }
         let Some(app) = &self.app else {
             return answer(500, "server", "no copy");
         };
+        let pull = path == "/v1/pull";
+        let body = if pull {
+            self.read_from(body)
+        } else {
+            body.to_vec()
+        };
         let seed: [u8; 32] = seamline_crypto::random_bytes().unwrap_or([0; 32]);
-        seamline_server::local::call(
+        let a = seamline_server::local::call(
             app,
             Replay {
                 member: self.me,
@@ -491,8 +553,12 @@ impl Engine {
             },
             method,
             path,
-            body.to_vec(),
-        )
+            body,
+        );
+        if pull && a.status == 200 {
+            self.note_read(&a);
+        }
+        a
     }
 }
 
@@ -660,6 +726,23 @@ mod tests {
         assert_eq!(st.me.id, lea);
         assert_eq!(st.me.role, SUPER_ADMIN);
 
+        let space = cleis_core::SpaceId::new();
+        let _: serde_json::Value = lea_c
+            .call(
+                "/v1/spaces",
+                &NewSpace {
+                    id: space,
+                    sealed: vec![1, 2, 3],
+                    mode: SpaceMode::Standard,
+                    reserved: false,
+                    wrapped: vec![4, 5, 6],
+                    org_wrapped: Some(vec![7]),
+                    recovery_wrapped: None,
+                    only: None,
+                },
+            )
+            .unwrap();
+
         let (token, secret) = new_invite_secret().unwrap();
         let reply: InviteReply = lea_c
             .call(
@@ -668,7 +751,7 @@ mod tests {
                     name: "Hugo Bernard".into(),
                     email: "hugo@example-studio.com".into(),
                     role: "member".into(),
-                    spaces: vec![],
+                    spaces: vec![space],
                     address: String::new(),
                     secret: Some(secret),
                     ..Default::default()
@@ -718,6 +801,89 @@ mod tests {
         p.min_length = 8;
         let r: Result<Policy, _> = hugo_c.call("/v1/policy", &p);
         assert_eq!(r.unwrap_err().code(), Some("forbidden"));
+
+        // 22/12/2026 (audit): Hugo's change comes late in Lea's folder, dated before hers
+        // already read: she still receives it.
+        let g: PushReply = lea_c
+            .call(
+                "/v1/grants",
+                &Grants {
+                    wraps: vec![Wrap {
+                        space,
+                        member: joined.member,
+                        wrapped: vec![1],
+                        key: None,
+                    }],
+                },
+            )
+            .unwrap();
+        assert!(g.refused.is_empty(), "{g:?}");
+        let put = |c: &Client, id: &str, changed: i64| {
+            let r: PushReply = c
+                .call(
+                    "/v1/push",
+                    &Changes {
+                        rows: vec![Row {
+                            kind: "entry".into(),
+                            id: id.into(),
+                            space,
+                            sealed: vec![9],
+                            rev: 1,
+                            updated: 1,
+                            deleted: None,
+                            changed,
+                            key_gen: 1,
+                        }],
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert!(r.refused.is_empty(), "{r:?}");
+        };
+        let pull = |c: &Client, since: u64| -> Changes {
+            c.call(
+                "/v1/pull",
+                &Pull {
+                    since,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        put(&hugo_c, "11111111-1111-4111-8111-111111111111", 10);
+        let ops = folder
+            .join("ops")
+            .join(hex_key(&hugo_sign.verifying_key().0));
+        let away = dir.path().join("late");
+        std::fs::rename(&ops, &away).unwrap();
+        // (Lea's copy never saw Hugo join either: she starts again from what is there.)
+        std::fs::create_dir_all(&ops).unwrap();
+        let first = "0000000001.json";
+        std::fs::copy(away.join(first), ops.join(first)).unwrap();
+        for (n, id) in [
+            (20, "22222222-2222-4222-8222-222222222222"),
+            (30, "33333333-3333-4333-8333-333333333333"),
+        ] {
+            put(&lea_c, id, n);
+        }
+        let seen = pull(&lea_c, 0);
+        assert_eq!(seen.rows.len(), 2);
+        std::fs::remove_dir_all(&ops).unwrap();
+        std::fs::rename(&away, &ops).unwrap();
+        let next = pull(&lea_c, seen.seq);
+        assert!(
+            next.rows.iter().any(|r| r.id.starts_with("1111")),
+            "the late change came: {next:?}"
+        );
+        assert!(pull(&lea_c, next.seq).rows.is_empty());
+        // The folder does not answer (a NAS away): an error, then all as before.
+        let gone = folder.with_extension("gone");
+        std::fs::rename(&folder, &gone).unwrap();
+        assert!(lea_c.get::<State>("/v1/state").is_err());
+        assert!(!folder.exists());
+        std::fs::rename(&gone, &folder).unwrap();
+        let ls: State = lea_c.get("/v1/state").unwrap();
+        assert!(ls.members.iter().any(|m| m.id == joined.member));
 
         // Removed by Lea: his copy refuses him.
         let _: PushReply = lea_c

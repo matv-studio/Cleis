@@ -669,6 +669,8 @@ pub struct StackState {
     pub folder: Option<PathBuf>,
     /// When the Markdown files were last looked at for edits made outside Cleis.
     pub scanned: Option<std::time::Instant>,
+    /// The tree's folders, with the mark of the Library they were made from.
+    pub dirs: Option<(u64, Dirs)>,
     /// D-300: the organizations kept on their server whose old folder was looked at.
     pub cleared: std::collections::HashSet<String>,
     /// D-303: the organizations whose server keeps their Stack, by key.
@@ -709,12 +711,11 @@ impl CleisApp {
         (!demo).then(|| path(&vault))
     }
 
-    /// Called every second: a round when the Library changed (or files were left for later).
-    pub fn stack_tick(&mut self, cx: &mut Context<Self>) {
-        let Some(stack) = self.stack_folder() else {
-            return;
-        };
-        let Some(s) = self.session() else { return };
+    /// The vault told where its files are, before anything reads them (a sync, a backup and
+    /// the first second after unlocking included: 22/12/2026).
+    pub fn stack_ready(&mut self) -> Option<PathBuf> {
+        let stack = self.stack_folder()?;
+        let s = self.session()?;
         if s.stack.folder.as_ref() != Some(&stack) {
             // The copies a run that did not quit (a crash) left open, erased once.
             erase_stale_open(&stack);
@@ -722,6 +723,15 @@ impl CleisApp {
             // D-296, step 2: the files' pieces kept in the folder, out of the vault file.
             s.vault.use_blob_dir(Some(stack.join(PIECES)));
         }
+        Some(stack)
+    }
+
+    /// Called every second: a round when the Library changed (or files were left for later).
+    pub fn stack_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(stack) = self.stack_ready() else {
+            return;
+        };
+        let Some(s) = self.session() else { return };
         // The pieces still in the vault file moved out, 16 (64 MiB) a second.
         if let Err(e) = s.vault.externalize_some(16) {
             s.stack.error = Some(e.to_string());
@@ -732,7 +742,6 @@ impl CleisApp {
         // D-300: an organization kept on its server only leaves nothing in this folder.
         // 18/12/2026 (user's report): never while its server does not keep the readable tree
         // itself (D-303): nothing of this computer's folder is taken off before.
-        let tops: std::collections::HashSet<String> = plan_full(s).1.into_keys().collect();
         let left: Vec<(String, String)> = crate::org::memberships(&s.vault)
             .into_iter()
             .map(|m| (m.key(), m.name.clone()))
@@ -740,6 +749,13 @@ impl CleisApp {
                 SERVER_KEEPS_STACK && s.vault.is_volatile_org(k) && !s.stack.cleared.contains(k)
             })
             .collect();
+        // The tree made only when there is something to clear (it was at each tick, every page
+        // written in Markdown each second; audit of 22/12/2026).
+        let tops: std::collections::HashSet<String> = if left.is_empty() {
+            Default::default()
+        } else {
+            plan_full(s).1.into_keys().collect()
+        };
         for (key, name) in left {
             s.stack.cleared.insert(key);
             let top = safe(&name);
@@ -784,7 +800,17 @@ impl CleisApp {
             .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3));
         if scan {
             s.stack.scanned = Some(std::time::Instant::now());
-            let dirs = plan_full(s).1;
+            // The folders' names, made again only when the Library changed.
+            let m = mark(s);
+            if s.stack.dirs.as_ref().is_none_or(|(at, _)| *at != m) {
+                s.stack.dirs = Some((m, plan_full(s).1));
+            }
+            let dirs = s
+                .stack
+                .dirs
+                .as_ref()
+                .map(|(_, d)| d.clone())
+                .unwrap_or_default();
             let files: std::collections::HashSet<String> = s
                 .library
                 .nodes

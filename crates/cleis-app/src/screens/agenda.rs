@@ -727,6 +727,24 @@ pub struct UndoStep {
     )>,
     /// Audit of 09/12: a calendar subscribed to, as it was (its place in the list), by key.
     pub outside: Vec<(String, Option<(usize, cleis_core::outside::OutsideCal)>)>,
+    /// Made from the Library (a task ticked in a project): its place among the Library's
+    /// steps, whose Ctrl+Z takes it back.
+    pub library: Option<u64>,
+}
+
+/// The step not made yet noted among the Library's when the Library is shown.
+fn step_in_library(s: &mut Session) -> Option<u64> {
+    if s.tab != crate::app::Tab::Library {
+        return None;
+    }
+    let lib = &mut s.library;
+    let tag = lib.undo_batch.unwrap_or_else(|| {
+        lib.undo_tag += 1;
+        lib.undo_tag
+    });
+    lib.undo_order.push((super::library::CALENDAR_STEP, tag));
+    lib.redo_order.clear();
+    Some(tag)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10409,6 +10427,7 @@ impl CleisApp {
                     }
                 }
                 let editing = f.editing();
+                step.library = step_in_library(s);
                 s.agenda.redo.clear();
                 s.agenda.undo.push(step);
                 if let (Some(p), Some(b), Some(k)) = (page, link_block.clone(), saved_task) {
@@ -10784,6 +10803,7 @@ impl CleisApp {
     /// Keeps what `events` and `tasks` are now, for Ctrl+Z (`None`: not there yet).
     pub fn remember(&mut self, events: Vec<EventId>, tasks: Vec<TaskId>) {
         let Some(s) = self.session() else { return };
+        let library = step_in_library(s);
         let ui = &mut s.agenda;
         let step = UndoStep {
             events: events
@@ -10794,6 +10814,7 @@ impl CleisApp {
                 .into_iter()
                 .map(|id| (id, ui.tasks.iter().find(|k| k.id == id).cloned()))
                 .collect(),
+            library,
             ..Default::default()
         };
         ui.redo.clear();
@@ -10818,7 +10839,10 @@ impl CleisApp {
         let Some(step) = step else {
             return false;
         };
-        let mut back = UndoStep::default();
+        let mut back = UndoStep {
+            library: step.library,
+            ..Default::default()
+        };
         let mut failed = None;
         for (id, target) in step.events.into_iter().rev() {
             let live = s.agenda.events.iter().find(|e| e.id == id).cloned();

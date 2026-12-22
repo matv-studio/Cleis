@@ -101,28 +101,25 @@ impl Vault {
         }
         Ok(moved)
     }
+}
 
-    pub(crate) fn inline_blobs_in(&self, conn: &rusqlite::Connection) -> Result<()> {
-        let Some(dir) = &self.blob_dir else {
-            return Ok(());
-        };
-        let ids: Vec<String> = {
-            let mut st = conn.prepare(
-                "SELECT id FROM main.records WHERE kind = 'blob' AND length(sealed) = 0",
+/// The pieces kept in `dir` written in the rows of a copy of the vault.
+pub(crate) fn inline_blobs_in(dir: &Path, conn: &rusqlite::Connection) -> Result<()> {
+    let ids: Vec<String> = {
+        let mut st =
+            conn.prepare("SELECT id FROM main.records WHERE kind = 'blob' AND length(sealed) = 0")?;
+        st.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for id in ids {
+        if let Ok(bytes) = std::fs::read(Vault::piece_path(dir, &id)) {
+            conn.execute(
+                "UPDATE main.records SET sealed = ?2 WHERE kind = 'blob' AND id = ?1",
+                params![id, bytes],
             )?;
-            st.query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        for id in ids {
-            if let Ok(bytes) = std::fs::read(Self::piece_path(dir, &id)) {
-                conn.execute(
-                    "UPDATE main.records SET sealed = ?2 WHERE kind = 'blob' AND id = ?1",
-                    params![id, bytes],
-                )?;
-            }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -158,6 +155,12 @@ mod tests {
         // A backup copy made whole.
         let copy = d.path().join("copy.cleis");
         v.copy_to(&copy).unwrap();
+        let away = d.path().join("away.cleis");
+        v.copier().unwrap().copy_to(&away).unwrap();
+        assert_eq!(
+            std::fs::metadata(&away).unwrap().len(),
+            std::fs::metadata(&copy).unwrap().len()
+        );
         let conn = rusqlite::Connection::open(&copy).unwrap();
         let n: i64 = conn
             .query_row(

@@ -1104,12 +1104,12 @@ fn temp_piece() -> std::path::PathBuf {
 }
 
 /// The pieces written, taken away and read as a sync's plan says; what was read given back
-/// (id, space, sealed). A piece already there (same name: same content) is fine.
+/// (the piece, its sealed bytes). A piece already there (same name: same content) is fine.
 pub fn carry_out(
     place: &RemotePlace,
     secret: &Secret,
     plan: &cleis_store::FilesPlan,
-) -> Result<Vec<(String, String, Vec<u8>)>, RemoteError> {
+) -> Result<Vec<(cleis_store::Listed, Vec<u8>)>, RemoteError> {
     for (name, _, sealed) in &plan.put {
         let tmp = temp_piece();
         write_atomic(&tmp, sealed)?;
@@ -1124,14 +1124,14 @@ pub fn carry_out(
         let _ = remove(&piece_place(place, name), secret);
     }
     let mut got = vec![];
-    for (id, space, name) in &plan.get {
+    for x in &plan.get {
         let tmp = temp_piece();
-        let read = download(&piece_place(place, name), secret, &tmp);
+        let read = download(&piece_place(place, &x.name), secret, &tmp);
         let bytes = std::fs::read(&tmp).ok();
         let _ = std::fs::remove_file(&tmp);
         // Not there yet (another computer still sending): read at a later sync.
         if let (Ok(Some(_)), Some(b)) = (read, bytes) {
-            got.push((id.clone(), space.clone(), b));
+            got.push((x.clone(), b));
         }
     }
     Ok(got)
@@ -1141,7 +1141,7 @@ pub fn carry_out(
 pub fn carry_out_folder(
     vault: &Path,
     plan: &cleis_store::FilesPlan,
-) -> Result<Vec<(String, String, Vec<u8>)>, String> {
+) -> Result<Vec<(cleis_store::Listed, Vec<u8>)>, String> {
     for (name, _, sealed) in &plan.put {
         let to = piece_path(vault, name);
         if !to.exists() {
@@ -1154,13 +1154,7 @@ pub fn carry_out_folder(
     Ok(plan
         .get
         .iter()
-        .filter_map(|(id, space, name)| {
-            Some((
-                id.clone(),
-                space.clone(),
-                std::fs::read(piece_path(vault, name)).ok()?,
-            ))
-        })
+        .filter_map(|x| Some((x.clone(), std::fs::read(piece_path(vault, &x.name)).ok()?)))
         .collect())
 }
 
