@@ -2878,11 +2878,6 @@ fn vault_page(s: &Session, t: &Tokens, window: &mut Window, cx: &mut Context<Cle
                     if s.vault_card_shown() {
                         return d.child(super::parts::card(s, "My vault", t, window, cx));
                     }
-                    // 21/12/2026: an organization moving its data to its server shows that
-                    // card in its place, like its lock card.
-                    if super::org::leave_shown(s) {
-                        return d.child(super::leave_disk::card(s, t, cx));
-                    }
                     match super::org::pin_shown(s) {
                         Some(o) => d.child(super::org::pin_card(o, t, window, cx)),
                         None => d

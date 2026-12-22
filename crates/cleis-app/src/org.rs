@@ -1917,7 +1917,6 @@ impl CleisApp {
                 if s.vault.org_has_dirty(&key).unwrap_or(false) {
                     o.again = true;
                 }
-                let refused_any = !refused.is_empty();
                 // Audit L-1: what the server refused is put back as the server has it.
                 if !refused.is_empty() {
                     let spaces = s.vault.org_refused(&refused).unwrap_or_default();
@@ -1971,8 +1970,6 @@ impl CleisApp {
                     }
                 }
                 apply_state(s, *state, &changes);
-                // S-13 (mockup 91): the move of this organization out of the vault file.
-                crate::screens::leave_disk::after_sync(s, &key, sent.rows.len(), refused_any);
                 // D-101: the profile set in Cleis, sent once to an organization showing another.
                 // 07/12/2026: also without an e-mail in the profile (optional since 27/11:
                 // the organization keeps its own), so a name or photo changed on another
@@ -2122,7 +2119,6 @@ impl CleisApp {
                 if let Some(c) = o.code.as_mut() {
                     c.busy = false;
                 }
-                let key = o.m.key();
                 let org = o.m.name.clone();
                 // Mockup 97: a sync that failed, in this computer's log (once per new reason).
                 if changed {
@@ -2134,7 +2130,6 @@ impl CleisApp {
                         &org,
                     );
                 }
-                crate::screens::leave_disk::unreached(s, &key);
             }
         }
         // Mockup 86: a Sync server asked for, its result at the bottom, green or red.

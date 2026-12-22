@@ -2483,9 +2483,11 @@ fn every_space_not_reserved_reaches_admins(cx: &mut TestAppContext) {
         w.click("tab-Settings", cx)
     });
     act(cx, lh, |w, cx| w.click("set-Members", cx));
-    for k in ["vault", "contacts", "stack"] {
+    for k in ["vault", "contacts"] {
         assert!(window_has(cx, lh, &format!("space-kind-{k}")), "{k}");
     }
+    // 22/12/2026: no Stack part.
+    assert!(!window_has(cx, lh, "space-kind-stack"));
     // Hugo's: Lea's reserved space apart, folded; Join greyed (it has an owner).
     act(cx, hh, |w, cx| {
         w.click("tab-Vault", cx);
@@ -2869,7 +2871,6 @@ fn organization_kept_on_its_server_only(cx: &mut TestAppContext) {
                 .any(|e| e.name == "Example Hosting")
         );
         assert!(!s.vault.org_has_dirty(&key).unwrap(), "sent to the server");
-        assert!(s.leave_disk.is_none(), "nothing to move out");
     });
     // Mockup 93, item 2: the Stack the server keeps as files, given with its storage.
     let stack = dir.path().join("srv").join("Stack").join("Team Films");

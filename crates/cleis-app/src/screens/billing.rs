@@ -1585,9 +1585,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
     let locked = b::space(s)
         .filter(|sp| s.hides("billing", *sp))
         .and_then(|sp| s.org_of(sp));
-    let center: AnyElement = if b::space(s).is_some_and(|sp| super::leave_disk::holds(s, sp)) {
-        super::leave_disk::card(s, t, cx).into_any_element()
-    } else if let Some(o) = locked {
+    let center: AnyElement = if let Some(o) = locked {
         div()
             .flex_1()
             .min_h_0()

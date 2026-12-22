@@ -4456,24 +4456,6 @@ pub fn pin_shown(s: &Session) -> Option<&OrgSession> {
     })
 }
 
-/// 21/12/2026: the organization moving its data to its server is the one the Vault shows (its
-/// tab or its section), or the one whose head was clicked in the Library.
-pub fn leave_shown(s: &Session) -> bool {
-    use crate::app::{Filter, Scope, Tab};
-    let Some(key) = super::leave_disk::leaving(s) else {
-        return false;
-    };
-    if matches!(s.tab, Tab::Library | Tab::Calendar) {
-        return s.org_card.as_deref() == Some(key);
-    }
-    match (&s.scope, &s.filter) {
-        (_, Filter::Space(sp)) => super::leave_disk::holds(s, *sp),
-        (Scope::Org(k), _) => k == key,
-        (_, Filter::Org(h)) => *h == crate::app::org_hash(key),
-        _ => false,
-    }
-}
-
 /// Mockups 36h, 42g, 42h (D-98): what the organization asks, in the place of its items, under
 /// its logo.
 pub fn pin_card(o: &OrgSession, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>) -> Div {
@@ -6874,25 +6856,6 @@ pub fn demo_dialog(app: &mut CleisApp, m: &str, window: &mut Window, cx: &mut Co
                 }
             }
         }
-        // 21/12/2026: the organization moving its data to its server, its card in its place.
-        "leave-disk" | "leave-disk-personal" => {
-            if let Some(s) = app.session()
-                && let Some(o) = s.org.as_ref()
-            {
-                let key = o.m.key();
-                s.leave_disk = Some(super::leave_disk::LeaveDisk {
-                    org: key.clone(),
-                    name: o.m.name.clone(),
-                    on_disk: 1284,
-                    sent: 12,
-                    step: super::leave_disk::Step::Sending,
-                    closed: false,
-                });
-                if m == "leave-disk" {
-                    s.scope = crate::app::Scope::Org(key);
-                }
-            }
-        }
         // Mockup 90: Settings › Server while the members follow the move.
         "move-card" | "move-card-all" => {
             let all = m == "move-card-all";
@@ -9248,10 +9211,11 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
         .collect();
     let manage = o.can(Perm::Manage);
     // Mockup 98b: one table cut by kind, each with its New (Calendar and Other have none).
+    // 22/12/2026 (user's request): no Stack part (its spaces are not made here); the Stack's
+    // folders are set in Settings › the organization › Stack.
     for kind in [
         SpaceKindUi::Vault,
         SpaceKindUi::Contacts,
-        SpaceKindUi::Stack,
         SpaceKindUi::Calendar,
         SpaceKindUi::Other,
     ] {
@@ -9259,10 +9223,7 @@ pub fn spaces(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
             .iter()
             .filter(|sv| !others_reserved(st, sv) && space_kind(s, sv.id) == kind)
             .collect();
-        let new = matches!(
-            kind,
-            SpaceKindUi::Vault | SpaceKindUi::Contacts | SpaceKindUi::Stack
-        ) && manage;
+        let new = matches!(kind, SpaceKindUi::Vault | SpaceKindUi::Contacts) && manage;
         if rows.is_empty() && !new {
             continue;
         }

@@ -2447,8 +2447,6 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
     let team_view = p.view == "team";
     let center: AnyElement = if no_calendar(s) {
         no_calendar_view(s, t, cx).into_any_element()
-    } else if super::org::leave_shown(s) {
-        super::leave_disk::card(s, t, cx).into_any_element()
     } else if let Some(o) = super::org::pin_shown(s) {
         // Mockup 67a: its organization locked, its Team Planning clicked: its card.
         div()

@@ -917,10 +917,7 @@ pub fn page(s: &Session, t: &Tokens, window: &Window, cx: &mut Context<CleisApp>
     let org_card = (ui.open.is_none() && ui.mode == LibMode::Page)
         .then(|| super::org::pin_shown(s))
         .flatten();
-    let leave = ui.open.is_none() && ui.mode == LibMode::Page && super::org::leave_shown(s);
-    let main: AnyElement = if leave {
-        super::leave_disk::card(s, t, cx).into_any_element()
-    } else if let Some(o) = org_card {
+    let main: AnyElement = if let Some(o) = org_card {
         div()
             .flex_1()
             .min_h_0()
@@ -1228,9 +1225,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                 crate::ui::space_part(t, shown_space == Some(space) && crate::ui::parts_shaded(s))
                     .gap(px(0.));
             // Mockup 63: My Library locked: its head with a lock, its pages out of sight.
-            // 21/12/2026: the same for an organization moving its data to its server.
-            let moving = super::leave_disk::holds(s, space);
-            if s.hides("library", space) || moving {
+            if s.hides("library", space) {
                 part = part.child(
                     div()
                         .id(SharedString::from(format!("lib-locked-{space}")))
@@ -1246,11 +1241,7 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                             d.bg(t.surface_hover)
                         })
                         .hover(|d| d.bg(t.surface_hover))
-                        .child(icon(
-                            if moving { "cloud" } else { "lock" },
-                            14.,
-                            t.text_muted,
-                        ))
+                        .child(icon("lock", 14., t.text_muted))
                         .child(name.clone())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(s) = this.session() {
