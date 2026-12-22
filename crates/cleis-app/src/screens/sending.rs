@@ -391,7 +391,7 @@ impl CleisApp {
         }
         let old = crate::mailbox::of_shown(s);
         let mut m = old.clone().unwrap_or_else(|| cleis_core::mailbox::Mailbox {
-            id: cleis_core::mailbox::MAILBOX_ID.into(),
+            id: cleis_core::mailbox::new_mailbox_id(),
             space,
             ..Default::default()
         });
@@ -411,6 +411,9 @@ impl CleisApp {
         };
         m.api = w.api.clone();
         if let Some(g) = &w.grant {
+            // Signed in again: a new record (see `new_mailbox_id`).
+            crate::mailbox::forget_shown(s);
+            m.id = cleis_core::mailbox::new_mailbox_id();
             m.token = g.token.clone();
             m.refresh = g.refresh.clone();
             m.expires = g.expires;

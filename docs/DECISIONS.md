@@ -4496,3 +4496,17 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Dates de changement : jamais avant la copie remplacée (`MAX(now, changed + 1)`), contre
     l'horloge d'un ordinateur en retard. Dossiers de contacts Outlook : sous-dossiers lus
     (trois niveaux).
+
+- **D-309 (22/12/2026) — Une boîte reconnectée reçoit un identifiant neuf.**
+  - Constat : fiche `mbox` refusée à chaque synchro (« erased on the server »), connexion au
+    compte de l'organisation perdue à chaque redémarrage.
+  - Cause : Disconnect efface la fiche `mailbox-<espace>` ; la reconnexion la recréait sous
+    le même identifiant, qu'un serveur ne reprend jamais une fois effacé. Elle ne vivait donc
+    qu'en mémoire.
+  - Décidé : `mailbox::new_mailbox_id` à chaque connexion ; `forget_shown` efface les fiches
+    d'avant ; `of_shown` prend la plus récente ; une fiche refusée parce qu'effacée est
+    retirée ici. Essai : fin de `work_account_and_shared_mailbox` (échoue avec l'ancien id).
+  - En suspens : le même refus vise tout enregistrement effacé puis remis sous son
+    identifiant (Ctrl+Z d'un événement ou d'une tâche de l'organisation dont l'effacement est
+    déjà parti, réponse à un événement retirée puis redonnée). À corriger dans Seamline :
+    accepter une ligne changée après son effacement.

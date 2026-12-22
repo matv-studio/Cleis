@@ -3602,6 +3602,44 @@ fn work_account_and_shared_mailbox(cx: &mut TestAppContext) {
             .any(|p| p.contains("/users/team@example-studio.com/calendar")),
         "its calendars are not read: {paths:?}"
     );
+    // 22/12/2026 (user's report): disconnected then connected again, the server takes the new
+    // sign-in (the same id was refused at every sync, "erased on the server", then lost).
+    let connect = |cx: &mut TestAppContext, token: &str| {
+        let g = cleis_app::cloud::Grant {
+            token: token.into(),
+            refresh: "again".into(),
+            expires: cleis_core::now() + 3600,
+            ..Default::default()
+        };
+        let api = base.clone();
+        app.update(cx, |a, cx| {
+            a.session().unwrap().mailbox.chosen = Some(Default::default());
+            a.mailbox_adopt(
+                cleis_core::mailbox::Service::Outlook,
+                g,
+                "lea@example-studio.com".into(),
+                api,
+                cx,
+            )
+        });
+    };
+    sync(cx, &app);
+    app.update(cx, |a, cx| a.mailbox_disconnect(cx));
+    sync(cx, &app);
+    connect(cx, "second");
+    sync(cx, &app);
+    session(cx, &app, |s| {
+        let all = s.vault.mailboxes().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].token, "second");
+        assert!(
+            !s.client_log
+                .lines
+                .iter()
+                .any(|l| l.message.contains("not taken by the server")),
+            "taken by the server"
+        );
+    });
 }
 
 /// Mockup 93, item 8: + Network folder gives the server a copy to a share of the local

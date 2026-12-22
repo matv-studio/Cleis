@@ -6,9 +6,8 @@ use crate::app::{CleisApp, Session};
 use crate::cloud::{self, Cloud, Endpoints};
 use crate::i18n::tr;
 use cleis_core::mailbox::{
-    FolderLink, GRAPH_SELECT, Linked, MAILBOX_ID, MY_CONTACTS, Mailbox, PEOPLE_FIELDS,
-    PEOPLE_UPDATE, Remote, Service, Step, from_graph, from_people, plan, take_fields, to_graph,
-    to_people,
+    FolderLink, GRAPH_SELECT, Linked, MY_CONTACTS, Mailbox, PEOPLE_FIELDS, PEOPLE_UPDATE, Remote,
+    Service, Step, from_graph, from_people, plan, take_fields, to_graph, to_people,
 };
 use cleis_core::{Contact, ContactId, EventId, SpaceId};
 use gpui_kit::Context;
@@ -93,7 +92,19 @@ pub fn of_shown(s: &Session) -> Option<Mailbox> {
         .mailboxes()
         .ok()?
         .into_iter()
-        .find(|m| o.hidden.contains(&m.space))
+        .filter(|m| o.hidden.contains(&m.space))
+        // The last one connected or changed (22/12/2026: each connection has its own id).
+        .max_by_key(|m| m.updated)
+}
+
+/// Every mailbox record of the organization shown erased (22/12/2026).
+pub fn forget_shown(s: &Session) {
+    let Some(o) = s.org.as_ref() else { return };
+    for m in s.vault.mailboxes().unwrap_or_default() {
+        if o.hidden.contains(&m.space) {
+            let _ = s.vault.purge_mailbox(m.space, &m.id);
+        }
+    }
 }
 
 /// The organization's contacts folders a mailbox folder can be linked to (Uncategorized first).
@@ -682,7 +693,8 @@ impl CleisApp {
         cx.notify();
     }
 
-    fn mailbox_adopt(
+    /// Signed in: the organization's mailbox kept, in place of any before it.
+    pub fn mailbox_adopt(
         &mut self,
         service: Service,
         g: cloud::Grant,
@@ -711,7 +723,7 @@ impl CleisApp {
         });
         let mut shared = c.shared.into_iter();
         let m = Mailbox {
-            id: MAILBOX_ID.into(),
+            id: cleis_core::mailbox::new_mailbox_id(),
             space,
             service,
             account,
@@ -728,6 +740,7 @@ impl CleisApp {
             invites: c.invites && service == Service::Outlook,
             ..Default::default()
         };
+        forget_shown(s);
         let _ = s.vault.put_mailbox(&m);
         s.mailbox = Default::default();
         // As 73d's Save: every folder of the organization linked to the first mailbox.
@@ -893,9 +906,7 @@ impl CleisApp {
     /// Disconnect: the sign-in forgotten, the contacts left as they are on both sides.
     pub fn mailbox_disconnect(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        if let Some(m) = of_shown(s) {
-            let _ = s.vault.purge_mailbox(m.space, &m.id);
-        }
+        forget_shown(s);
         s.mailbox = Default::default();
         cx.notify();
     }
@@ -1102,6 +1113,11 @@ impl CleisApp {
                 return;
             }
         };
+        // Another mailbox connected meanwhile: this answer is not its own.
+        if now.id != m.id {
+            cx.notify();
+            return;
+        }
         let at = cleis_core::now();
         let cals_changed = drop_mailbox_events(s);
         let (changed, folders) = apply_outs(s, &m, outs, at);

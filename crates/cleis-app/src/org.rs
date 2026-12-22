@@ -1920,6 +1920,18 @@ impl CleisApp {
                 // Audit L-1: what the server refused is put back as the server has it.
                 if !refused.is_empty() {
                     let spaces = s.vault.org_refused(&refused).unwrap_or_default();
+                    // 22/12/2026: a mailbox erased on the server (disconnected) is not kept
+                    // here, sent and refused at every sync: it is connected again.
+                    for (i, (k, id)) in refused.iter().enumerate() {
+                        let erased = refused_why.get(i).is_some_and(|w| w.starts_with("erased"));
+                        if k == "mbox" && erased {
+                            for m in s.vault.mailboxes().unwrap_or_default() {
+                                if format!("{}-{}", m.id, m.space) == *id {
+                                    let _ = s.vault.purge_mailbox(m.space, &m.id);
+                                }
+                            }
+                        }
+                    }
                     o.full.extend(spaces);
                     o.again = true;
                     // 21/12/2026: the server refuses for a right, but also for a copy older

@@ -131,6 +131,13 @@ pub fn is_mailbox_calendar(key: &str) -> bool {
 }
 
 pub const MAILBOX_ID: &str = "mailbox";
+
+/// 22/12/2026: the id of a mailbox just connected, a new one each time. A server never takes an
+/// erased id again: with the same one after Disconnect, the sign-in was refused at every sync
+/// ("erased on the server") and lost when Cleis closed.
+pub fn new_mailbox_id() -> String {
+    format!("{MAILBOX_ID}-{}", uuid::Uuid::now_v7().simple())
+}
 /// Every few minutes.
 pub const EVERY_SECS: i64 = 180;
 
