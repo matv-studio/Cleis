@@ -1541,7 +1541,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cleis-android"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-app"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-autofill"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-core"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "csv",
  "data-encoding",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-media"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "cpal",
  "craft-audio",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-mobile"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-places"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "cleis-core",
  "data-encoding",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-store"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "cleis-core",
  "rusqlite",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-webview"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -10497,7 +10497,7 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 [[package]]
 name = "seamline-crypto"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=b1cbc2b50a24a20d3574873026499a25ce473d40#b1cbc2b50a24a20d3574873026499a25ce473d40"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.10#b1cbc2b50a24a20d3574873026499a25ce473d40"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -10519,7 +10519,7 @@ dependencies = [
 [[package]]
 name = "seamline-net"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=b1cbc2b50a24a20d3574873026499a25ce473d40#b1cbc2b50a24a20d3574873026499a25ce473d40"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.10#b1cbc2b50a24a20d3574873026499a25ce473d40"
 dependencies = [
  "rustls",
  "seamline-crypto",
@@ -10532,7 +10532,7 @@ dependencies = [
 [[package]]
 name = "seamline-proto"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=b1cbc2b50a24a20d3574873026499a25ce473d40#b1cbc2b50a24a20d3574873026499a25ce473d40"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.10#b1cbc2b50a24a20d3574873026499a25ce473d40"
 dependencies = [
  "data-encoding",
  "hmac 0.13.0",
@@ -10549,7 +10549,7 @@ dependencies = [
 [[package]]
 name = "seamline-server"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=b1cbc2b50a24a20d3574873026499a25ce473d40#b1cbc2b50a24a20d3574873026499a25ce473d40"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.10#b1cbc2b50a24a20d3574873026499a25ce473d40"
 dependencies = [
  "axum",
  "data-encoding",
@@ -11360,7 +11360,7 @@ dependencies = [
 [[package]]
 name = "sspi"
 version = "0.23.1"
-source = "git+https://github.com/matv-studio/Seamline?rev=b1cbc2b50a24a20d3574873026499a25ce473d40#b1cbc2b50a24a20d3574873026499a25ce473d40"
+source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.10#b1cbc2b50a24a20d3574873026499a25ce473d40"
 dependencies = [
  "async-dnssd",
  "async-recursion",
