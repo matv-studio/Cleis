@@ -547,7 +547,8 @@ impl CleisApp {
                 entries: vec![],
                 contacts: vec![(id, crate::app::Was::Live(before))],
                 ..Default::default()
-            },
+            }
+            .made_in(s.tab),
         );
         c.updated = cleis_core::now();
         if let Err(e) = s.vault.put_contact(c) {

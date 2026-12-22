@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-311,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-312,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -985,7 +985,7 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Organisation sur serveur en mémoire (D-299, S-13) : base `vol` attachée, vues TEMP
   `spaces` / `records` / `purged` / `merges` (colonne `ord` au lieu de `rowid`) ; toute écriture
   nomme son schéma (`Vault::sch(espace)`, `main.` / `vol.`) ; VACUUM par `vacuum_into` (vues
-  retirées). Départ du disque : `screens/leave_disk.rs` (`before_sync`, `after_sync`). Octets
+  retirées). Départ du disque : `screens/leave_disk.rs` (`before_sync` ; plus de départ depuis 0.5.8). Octets
   d'un fichier : `pieces_missing` puis `fetch_pieces`. Page du serveur : `org_storage::page`
   (`on_server`).
 - Verrouillage (D-299) : `AccessRule::again()` (secondes), jamais `again_hours` seul ;
@@ -1062,3 +1062,14 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   page prend `flatten` / `every_block`, jamais `n.blocks` seul. Dépôt : `Side`, `landing`.
   Démo `--lib callouts|callouts-drop` ; essais `callouts_quotes_and_code_take_blocks`,
   `files_dragged_in_and_out_of_a_media_folder`.
+- Audit (D-312) : une place distante se lit dans son cache et s'écrit par `sync::outgoing`, jamais
+  dans le cache lui-même. Avant de lire des fichiers du Stack personnel (synchro, sauvegarde,
+  verrouillage) : `stack_ready()`. Morceau à la place : `Listed::changed` décide, jamais le nom seul.
+- Rechiffrement (D-312) : `org_prepare_rekey` / `rekey_job` (parties de 16 Mio), espaces en attente
+  `ToMake` (`org_make_spaces`), lignes non envoyées par l'index `records_unsent`. Ce qui manque
+  n'est pris pour supprimé que si l'espace est entièrement là (`OrgSession::partial`, `full`).
+- Comptes (D-312) : modifier un événement passe par `graph_change` / `google_change` (GET puis
+  PATCH des seuls champs changés) ; l'empreinte envoyée est `as_sent`, jamais celle d'après.
+- Ctrl+Z (D-312) : une tâche changée depuis la Library porte `UndoStep::library` et une place
+  `CALENDAR_STEP` dans `undo_order` ; `RecordStep::made_in(tab)` pour un contact changé depuis le
+  Vault.

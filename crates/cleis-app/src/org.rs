@@ -654,6 +654,9 @@ fn rekey_job(
                     Err(e) => Err(e.to_string()),
                 }
             };
+            // Nothing at first: an older server says at once that it does not know this (sent a
+            // whole part, it cuts the connection before its answer is read).
+            send(&mut conn, vec![])?;
             let mut add = |conn: &mut Conn, x: Row| -> Result<(), String> {
                 if !part.is_empty() && size + x.sealed.len() > REKEY_PART {
                     size = 0;

@@ -234,6 +234,20 @@ impl RecordStep {
             && self.folder.is_none()
     }
 
+    /// A contact changed from the Vault (linked to an item), an item changed from the
+    /// Contacts: Ctrl+Z is that of the tab it was done in.
+    pub fn made_in(mut self, tab: Tab) -> Self {
+        let there = match tab {
+            Tab::Vault => self.entries.is_empty() && !self.contacts.is_empty(),
+            Tab::Contacts => self.contacts.is_empty() && !self.entries.is_empty(),
+            _ => false,
+        };
+        if self.tab.is_none() && there {
+            self.tab = Some(tab);
+        }
+        self
+    }
+
     /// Two steps made by one action, as one (the earlier state of each record kept).
     pub fn absorb(&mut self, later: RecordStep) {
         for (id, w) in later.entries {
@@ -595,6 +609,7 @@ impl Session {
 
     /// Keeps a change for Ctrl+Z; a new change forgets what was undone.
     pub fn remember(&mut self, step: RecordStep) {
+        let step = step.made_in(self.tab);
         push_step(&mut self.undo_records, &mut self.redo_records, step);
     }
 

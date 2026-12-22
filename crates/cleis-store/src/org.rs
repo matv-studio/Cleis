@@ -677,7 +677,7 @@ impl Vault {
     }
 
     /// S-13: `org` (reached on a server) is kept in memory only from now on. Its spaces still in
-    /// the vault file stay there until [`Vault::forget_org_here`].
+    /// the vault file stay there.
     pub fn set_volatile(&mut self, org: &str) {
         self.volatile.insert(org.to_owned());
     }
@@ -693,59 +693,6 @@ impl Vault {
             [org],
             |r| r.get::<_, i64>(0),
         )? as u64)
-    }
-
-    /// What of `org` the vault file still holds: (rows, of which not sent to its server yet).
-    pub fn org_on_disk(&self, org: &str) -> Result<(u64, u64)> {
-        Ok(self.conn.query_row(
-            "SELECT count(*), coalesce(sum(r.changed > r.pushed), 0) FROM main.records r
-               JOIN main.spaces s ON s.id = r.space WHERE s.org = ?1",
-            [org],
-            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
-        )?)
-    }
-
-    /// S-13, 0.5.3: everything of `org` erased from the vault file (and its pieces from the
-    /// Stack folder), once its server holds it; the next pull brings it back, in memory. Refused
-    /// while changes are still waiting to be sent. Gives how many rows went.
-    pub fn forget_org_here(&mut self, org: &str) -> Result<u64> {
-        let (rows, unsent) = self.org_on_disk(org)?;
-        let unsent_purges: i64 = self.conn.query_row(
-            "SELECT count(*) FROM main.purged p JOIN main.spaces s ON s.id = p.space WHERE s.org = ?1 AND p.sent = 0",
-            [org],
-            |r| r.get(0),
-        )?;
-        if unsent > 0 || unsent_purges > 0 {
-            return Err(StoreError::Corrupt("changes not sent to the server yet"));
-        }
-        let pieces: Vec<String> = {
-            let mut st = self.conn.prepare(
-                "SELECT r.id FROM main.records r JOIN main.spaces s ON s.id = r.space
-                   WHERE s.org = ?1 AND r.kind = 'blob'",
-            )?;
-            st.query_map([org], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        let tx = self.conn.unchecked_transaction()?;
-        for t in ["records", "purged", "merges"] {
-            self.conn.execute(
-                &format!("DELETE FROM main.{t} WHERE space IN (SELECT id FROM main.spaces WHERE org = ?1)"),
-                [org],
-            )?;
-        }
-        self.conn
-            .execute("DELETE FROM main.spaces WHERE org = ?1", [org])?;
-        self.conn.execute(
-            "DELETE FROM meta WHERE key = ?1",
-            [format!("org_seq:{org}")],
-        )?;
-        tx.commit()?;
-        for id in &pieces {
-            self.remove_piece(id);
-        }
-        // The freed pages hold nothing any more (secure_delete); the file shrinks.
-        let _ = self.without_views(|c| Ok(c.execute_batch("VACUUM main")?));
-        Ok(rows)
     }
 
     /// S-13: the pieces of `file` kept in memory without their bytes (to ask the server for).
@@ -1032,29 +979,6 @@ mod tests {
         drop(a);
         let a = v.unlock("pw").unwrap();
         assert_eq!(a.entries().unwrap().len(), 1);
-    }
-
-    /// 0.5.3: what an organization left in the vault file is erased once its server holds
-    /// everything, never before.
-    #[test]
-    fn an_organization_leaves_the_file() {
-        let d = tempfile::tempdir().unwrap();
-        let path = d.path().join("a");
-        let mut a = Vault::create(&path, "pw", KdfParams::insecure_for_tests()).unwrap();
-        let info = general();
-        a.create_org_space("org1", info.clone()).unwrap();
-        a.put_entry(&Entry::new(info.id, "Figma")).unwrap();
-        a.set_org_cursor("org1", 9).unwrap();
-        assert_eq!(on_disk(&path), (1, 1));
-        assert_eq!(a.org_on_disk("org1").unwrap(), (1, 1));
-        assert!(a.forget_org_here("org1").is_err());
-        let dirty = a.org_dirty("org1").unwrap();
-        a.org_pushed(&dirty, &[]).unwrap();
-        assert_eq!(a.forget_org_here("org1").unwrap(), 1);
-        assert_eq!(on_disk(&path), (0, 0));
-        a.set_volatile("org1");
-        assert_eq!(a.org_cursor("org1").unwrap(), 0);
-        assert!(a.entries().unwrap().is_empty());
     }
 
     /// 22/12/2026 (a mailbox's record refused again and again): a record received from another

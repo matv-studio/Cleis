@@ -1069,56 +1069,6 @@ impl Default for Preferences {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum LogDetail {
-    AdminActions,
-    Changes,
-    #[default]
-    Everything,
-}
-
-/// Organisation policy, set by administrators. A personal vault has none (no log, D-38).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Policy {
-    pub require_verification_code: bool,
-    pub remember_device_days: u32,
-    /// `None` = never lock on inactivity (default, D-02).
-    pub lock_after_minutes: Option<u32>,
-    pub offline_days: u32,
-    pub min_password_length: usize,
-    pub password_max_age_days: u32,
-    pub record_activity: bool,
-    pub log_detail: LogDetail,
-    pub log_keep_days: u32,
-    pub allow_fill_fields: bool,
-    pub allow_type_keys: bool,
-    pub allow_browser_extension: bool,
-    pub allow_read_browser_urls: bool,
-}
-
-impl Default for Policy {
-    fn default() -> Self {
-        Self {
-            require_verification_code: true,
-            remember_device_days: 30,
-            lock_after_minutes: None,
-            offline_days: 14,
-            min_password_length: 12,
-            password_max_age_days: 365,
-            record_activity: true,
-            log_detail: LogDetail::Everything,
-            log_keep_days: 365,
-            allow_fill_fields: true,
-            allow_type_keys: true,
-            // Paused (D-38).
-            allow_browser_extension: false,
-            allow_read_browser_urls: true,
-        }
-    }
-}
-
 impl Preferences {
     /// The keys of the shortcut `id` of `APP_KEYS` (its default until changed).
     pub fn app_key(&self, id: &str) -> String {
@@ -1172,25 +1122,6 @@ impl Preferences {
             self.accent = Some((*new).into());
         }
         self
-    }
-
-    /// What the user actually gets once the organisation policy is applied.
-    pub fn effective_autofill(&self, policy: Option<&Policy>) -> Autofill {
-        let mut a = self.autofill.clone();
-        if let Some(p) = policy {
-            a.match_browser_urls &= p.allow_read_browser_urls;
-            if !p.allow_fill_fields && a.method == FillMethod::Automatic {
-                a.method = FillMethod::Type;
-            }
-            if !p.allow_type_keys && !p.allow_fill_fields {
-                a.method = FillMethod::Paste;
-            }
-        }
-        if !a.enabled {
-            a.quick_access.enabled = false;
-            a.fill_best_match.enabled = false;
-        }
-        a
     }
 }
 
@@ -1372,18 +1303,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_and_policy() {
-        let mut p = Preferences::default();
-        let pol = Policy {
-            allow_fill_fields: false,
-            allow_read_browser_urls: false,
-            ..Policy::default()
-        };
-        let a = p.effective_autofill(Some(&pol));
-        assert_eq!(a.method, FillMethod::Type);
-        assert!(!a.match_browser_urls);
-        p.autofill.enabled = false;
-        assert!(!p.effective_autofill(None).quick_access.enabled);
+    fn defaults_and_old_files() {
         // Old files without new fields still load.
         let old: Preferences = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
         assert_eq!(old.theme, Theme::Light);

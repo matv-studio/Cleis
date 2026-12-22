@@ -11012,6 +11012,12 @@ fn calendar_picks_and_search_lines(cx: &mut TestAppContext) {
             .expect("the kick-off notes")
     });
     assert!(window_has(cx, h, &format!("lib-found-{found}")));
+    // 22/12/2026 (audit): the line found opens its page, as the row above it.
+    act(cx, h, |w, cx| w.click(format!("lib-found-{found}"), cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(s.library.open, Some(found));
+    });
 }
 
 /// 01/12/2026: "Full width" in a page's right-click menu is a box to tick, and the menu stays
@@ -17243,6 +17249,45 @@ fn search_everywhere_opens_in_place(cx: &mut TestAppContext) {
     assert!(!window_has(cx, h, "search-all"));
     act(cx, h, |w, cx| w.press("ctrl-k", cx));
     assert!(!window_has(cx, h, "search-all-box"));
+}
+
+/// 22/12/2026 (audit): a contact linked to an item from the Vault changes the contact; Ctrl+Z
+/// in the Vault takes that back, not an older change of an item.
+#[gpui_kit::test]
+fn contact_linked_from_the_vault_undone(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Vault", cx));
+    let (item, contact, name) = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        let e = &s.entries[0];
+        let c = s
+            .contacts
+            .iter()
+            .find(|c| !c.linked_entries.contains(&e.id))
+            .unwrap();
+        (e.id, c.id, e.name.clone())
+    });
+    let linked = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert_eq!(s.entries.iter().find(|e| e.id == item).unwrap().name, name);
+            let c = s.contacts.iter().find(|c| c.id == contact).unwrap();
+            c.linked_entries.contains(&item)
+        })
+    };
+    app.update(cx, |a, cx| {
+        a.update_contact(
+            contact,
+            |c| {
+                c.linked_entries.push(item);
+                None
+            },
+            cx,
+        )
+    });
+    assert!(linked(cx));
+    app.update(cx, |a, cx| a.undo_here(cx));
+    assert!(!linked(cx));
 }
 
 /// Audit of 09/12: the Ctrl+Z cases the crawl could not settle, each taken back by one undo:

@@ -19,13 +19,12 @@ cleis-places = { path = "crates/cleis-places" }
 # D-257 (14/12/2026): the server, the cryptography, the client and the shared formats live in
 # Seamline, the server of the organization's apps; one of its tags, changed on purpose (a commit of
 # main while its next version waits for its tag).
-seamline-crypto = { git = "https://github.com/matv-studio/Seamline", rev = "5b9672cace973c00449614e12275bb2f8257fdde" }
-seamline-proto = { git = "https://github.com/matv-studio/Seamline", rev = "5b9672cace973c00449614e12275bb2f8257fdde" }
-seamline-net = { git = "https://github.com/matv-studio/Seamline", rev = "5b9672cace973c00449614e12275bb2f8257fdde" }
-seamline-server = { git = "https://github.com/matv-studio/Seamline", rev = "5b9672cace973c00449614e12275bb2f8257fdde" }
+seamline-crypto = { git = "https://github.com/matv-studio/Seamline", rev = "966c5b249d802be6b37e82ef038c0ce373319b03" }
+seamline-proto = { git = "https://github.com/matv-studio/Seamline", rev = "966c5b249d802be6b37e82ef038c0ce373319b03" }
+seamline-net = { git = "https://github.com/matv-studio/Seamline", rev = "966c5b249d802be6b37e82ef038c0ce373319b03" }
+seamline-server = { git = "https://github.com/matv-studio/Seamline", rev = "966c5b249d802be6b37e82ef038c0ce373319b03" }
 sha2 = "0.11"
 sha1 = "0.11"
-hmac = "0.13"
 zeroize = { version = "1.9", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -81,4 +80,4 @@ strip = true
 # Seamline carries a copy of sspi taken with rsa 0.10 (vendor/sspi). A [patch] does not reach
 # the apps that depend on Seamline: the same one here.
 [patch.crates-io]
-sspi = { git = "https://github.com/matv-studio/Seamline", rev = "5b9672cace973c00449614e12275bb2f8257fdde" }
+sspi = { git = "https://github.com/matv-studio/Seamline", rev = "966c5b249d802be6b37e82ef038c0ce373319b03" }

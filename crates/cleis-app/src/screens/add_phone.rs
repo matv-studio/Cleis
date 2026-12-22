@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// The Library's files given with the vault to a phone, in bytes, at most.
+const FILES_TO_PHONE: u64 = 200 << 20;
+
 type Found = Arc<Mutex<Option<Result<Asking, String>>>>;
 
 pub enum Stage {
@@ -295,7 +298,16 @@ fn gift_for(s: &mut Session, path: &std::path::Path, phone: &Phone) -> Result<Gi
     tmp.push(".phone");
     let tmp = std::path::PathBuf::from(tmp);
     let _ = std::fs::remove_file(&tmp);
-    s.vault.copy_to(&tmp).map_err(|e| e.to_string())?;
+    // 22/12/2026 (audit): the Stack's files go too while they are few; many of them would not
+    // fit in what a phone takes at once (they stay on the computers and at the place).
+    let files = cleis_store::LeftOut {
+        kinds: vec!["blob".into()],
+        at: 0,
+    };
+    let many = s.vault.files_size().map_err(|e| e.to_string())? > FILES_TO_PHONE;
+    s.vault
+        .copy_to_leaving(&tmp, many.then_some(&files))
+        .map_err(|e| e.to_string())?;
     let vault = std::fs::read(&tmp).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(&tmp);
     let vault = vault?;

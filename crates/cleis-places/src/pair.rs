@@ -23,6 +23,9 @@ pub const BEACON_PORT: u16 = 47633;
 pub const LIFETIME: Duration = Duration::from_secs(300);
 /// A vault with its files can be large; anything bigger is refused.
 const MAX_FRAME: usize = 1 << 30;
+/// Every other message: nothing larger is given room for before the other side has proved that
+/// it knows the code.
+const MAX_MESSAGE: usize = 64 << 10;
 /// Wrong codes tried against one computer before it stops listening.
 const MAX_TRIES: u32 = 20;
 /// Crockford's base32: no I, L, O, U (read as 1, 1, 0 when typed).
@@ -322,11 +325,12 @@ fn read_frame(
     s: &mut TcpStream,
     until: Instant,
     stop: Option<&AtomicBool>,
+    max: usize,
 ) -> Result<Vec<u8>, String> {
     let mut head = [0u8; 4];
     fill(s, &mut head, until, stop)?;
     let len = u32::from_be_bytes(head) as usize;
-    if len > MAX_FRAME {
+    if len > max {
         return Err("too large".into());
     }
     let mut body = vec![0u8; len];
@@ -473,7 +477,7 @@ impl Host {
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
         let until = Instant::now() + Duration::from_secs(10);
-        let hello: Option<Hello> = read_frame(&mut stream, until, None)
+        let hello: Option<Hello> = read_frame(&mut stream, until, None, MAX_MESSAGE)
             .ok()
             .and_then(|b| open_json(&self.key, b"cleis/pair/v1/hello", &b));
         let Some(hello) = hello else {
@@ -552,7 +556,7 @@ impl Asking {
                 .map_err(|e| e.to_string())?;
         write_frame(&mut self.stream, &sealed)?;
         let until = Instant::now() + Duration::from_secs(120);
-        let done = read_frame(&mut self.stream, until, None)?;
+        let done = read_frame(&mut self.stream, until, None, MAX_MESSAGE)?;
         seamline_crypto::open(&self.key, b"cleis/pair/v1/done", &done)
             .map(|_| ())
             .map_err(|_| "The phone did not confirm".to_string())
@@ -631,7 +635,7 @@ pub fn join(at: SocketAddr, code: &Code, phone: &Phone) -> Result<Joining, Strin
         &seal_json(&key, b"cleis/pair/v1/hello", &hello)?,
     )?;
     let until = Instant::now() + Duration::from_secs(20);
-    let w: Welcome = read_frame(&mut stream, until, None)
+    let w: Welcome = read_frame(&mut stream, until, None, MAX_MESSAGE)
         .ok()
         .and_then(|b| open_json(&key, b"cleis/pair/v1/welcome", &b))
         .ok_or("This code does not match")?;
@@ -653,14 +657,14 @@ impl Joining {
     /// Waits for the computer's answer: the vault (`None`: refused).
     pub fn receive(mut self, stop: &AtomicBool) -> Result<Option<Gift>, String> {
         let until = Instant::now() + LIFETIME;
-        let b = read_frame(&mut self.stream, until, Some(stop))?;
+        let b = read_frame(&mut self.stream, until, Some(stop), MAX_MESSAGE)?;
         let a: Answer = open_json(&self.key, b"cleis/pair/v1/answer", &b)
             .ok_or("The computer sent something unreadable")?;
         if !a.approved {
             return Ok(None);
         }
         let until = Instant::now() + Duration::from_secs(600);
-        let b = read_frame(&mut self.stream, until, Some(stop))?;
+        let b = read_frame(&mut self.stream, until, Some(stop), MAX_FRAME)?;
         let plain = seamline_crypto::open_from(&self.own, &gift_context(&self.transcript), &b)
             .map_err(|_| "The computer sent something unreadable".to_string())?;
         let gift = Gift::decode(&plain)?;

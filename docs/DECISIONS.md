@@ -4574,3 +4574,28 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Bord des volets : peint en dernier, il prenait les clics du lecteur, plus large désormais
     (`ui::edges_off` tant que le lecteur est ouvert).
   - En suspens : sur Mac, une page HTML se cache entière sous un menu (pas de région).
+- **D-312 Audit avant 0.5.8** (22/12/2026, demande de l'utilisateur : « lance l'audit »). Constats
+  et corrections : `docs/AUDIT-2026-12-22.md` ; serveur : S-19.
+  - Place personnelle : la copie lue reste telle quelle, la fusion se fait dans un fichier
+    temporaire (`sync::outgoing`) ; versions gardées par une 0.5.7 oubliées une fois
+    (`SyncConfig::read_again`). Liste des morceaux : `cleis_store::Listed` (colonne `changed` de
+    `files_apart`), 32 Mio lus par tour (`SyncReport::more` : un tour de plus aussitôt).
+  - Sauvegarde du jour écrite hors de l'interface (`Vault::copier`).
+  - Rechiffrement : `/v1/spaces/rekey-rows` par parties (Seamline 0.5.10, sinon un message) ;
+    changements non envoyés remis sous la nouvelle clé.
+  - Dossier partagé : `Engine::read_from` relit depuis le début quand l'ordre des opérations
+    déjà lues a changé.
+  - Comptes : `ics::graph_change` / `google_change` n'envoient que les champs changés, l'événement
+    relu juste avant.
+  - En suspens, à trancher par l'utilisateur :
+    1. Organisation en mémoire seulement : ce qui est changé pendant que le serveur ne répond pas
+       est perdu si Cleis se ferme.
+    2. Événements répétés de My calendar : copiés une seule fois dans Outlook et Google.
+    3. Mise à jour du serveur apportée par une appli : vérifiée contre une somme donnée par la même
+       appli ; une signature des versions fermerait ce trou.
+    4. Restaurer une sauvegarde personnelle ne remet pas ce qui a été supprimé pour de bon ni une
+       version ancienne : la sauvegarde est fusionnée, le plus récent gagne.
+    5. Invitations faites par un administrateur retiré : encore valables jusqu'à leur terme.
+    6. Un enregistrement illisible empêche d'ouvrir toute la liste de sa sorte.
+    7. Une sauvegarde envoyée par une appli pour restaurer le serveur : 256 Mo au plus (celles
+       que le serveur garde n'ont pas de limite).

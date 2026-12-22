@@ -1,12 +1,13 @@
 # Cleis — état
 
-## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-310)
+## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-312)
 0.5.7 et Seamline 0.5.9 installées. Fait : boîte reconnectée (D-309), fenêtre « Moving local
 data » retirée, couleurs d'étiquettes, sous-dossiers de contacts Outlook, plus de Stack dans
 Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310), retours sur le
 Stack et les Contacts (D-311). Seamline pris par
-`rev` : passer à l'étiquette `v0.5.10` à la version. **Ni étiquette ni build avant l'accord de
-l'utilisateur : un audit de Cleis et Seamline d'abord.** Notes : `docs/notes/v0.5.8.md`.
+`rev` : passer à l'étiquette `v0.5.10` à la version. Audit fait (D-312,
+`docs/AUDIT-2026-12-22.md`) ; sept points à trancher (D-312, « En suspens »). **Ni étiquette ni
+build avant l'accord de l'utilisateur.** Notes : `docs/notes/v0.5.8.md`.
 
 ## 21/12/2026, soir — 0.5.6 puis 0.5.7 (Seamline 0.5.9)
 - 0.5.6 : Settings › Logs (D-304), espaces non réservés à tous et espaces par sorte (D-305,

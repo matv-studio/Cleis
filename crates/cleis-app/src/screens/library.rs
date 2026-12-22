@@ -1177,6 +1177,11 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         .text_size(TEXT_XS)
                         .text_color(t.text_faint)
                         .truncate()
+                        // As its page's row above.
+                        .cursor_pointer()
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.open_page(id, window, cx)),
+                        )
                         .child(gpui_kit::StyledText::new(line).with_highlights(vec![(
                             r,
                             gpui_kit::HighlightStyle {

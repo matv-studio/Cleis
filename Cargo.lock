@@ -365,7 +365,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -1646,7 +1646,6 @@ version = "0.5.7"
 dependencies = [
  "csv",
  "data-encoding",
- "hmac 0.13.0",
  "loro",
  "psl",
  "rlibphonenumber",
@@ -1656,7 +1655,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
- "sha2 0.11.1",
  "strsim",
  "thiserror 2.0.21",
  "url",
@@ -2745,7 +2743,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3151,7 +3149,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5677,7 +5675,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.57.0",
 ]
 
 [[package]]
@@ -7412,7 +7410,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9332,7 +9330,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -10278,7 +10276,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -10499,7 +10497,7 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 [[package]]
 name = "seamline-crypto"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=5b9672cace973c00449614e12275bb2f8257fdde#5b9672cace973c00449614e12275bb2f8257fdde"
+source = "git+https://github.com/matv-studio/Seamline?rev=966c5b249d802be6b37e82ef038c0ce373319b03#966c5b249d802be6b37e82ef038c0ce373319b03"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -10521,7 +10519,7 @@ dependencies = [
 [[package]]
 name = "seamline-net"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=5b9672cace973c00449614e12275bb2f8257fdde#5b9672cace973c00449614e12275bb2f8257fdde"
+source = "git+https://github.com/matv-studio/Seamline?rev=966c5b249d802be6b37e82ef038c0ce373319b03#966c5b249d802be6b37e82ef038c0ce373319b03"
 dependencies = [
  "rustls",
  "seamline-crypto",
@@ -10534,13 +10532,12 @@ dependencies = [
 [[package]]
 name = "seamline-proto"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=5b9672cace973c00449614e12275bb2f8257fdde#5b9672cace973c00449614e12275bb2f8257fdde"
+source = "git+https://github.com/matv-studio/Seamline?rev=966c5b249d802be6b37e82ef038c0ce373319b03#966c5b249d802be6b37e82ef038c0ce373319b03"
 dependencies = [
  "data-encoding",
  "hmac 0.13.0",
  "seamline-crypto",
  "serde",
- "serde_json",
  "sha1",
  "sha2 0.11.1",
  "thiserror 2.0.21",
@@ -10552,7 +10549,7 @@ dependencies = [
 [[package]]
 name = "seamline-server"
 version = "0.5.10"
-source = "git+https://github.com/matv-studio/Seamline?rev=5b9672cace973c00449614e12275bb2f8257fdde#5b9672cace973c00449614e12275bb2f8257fdde"
+source = "git+https://github.com/matv-studio/Seamline?rev=966c5b249d802be6b37e82ef038c0ce373319b03#966c5b249d802be6b37e82ef038c0ce373319b03"
 dependencies = [
  "axum",
  "data-encoding",
@@ -11363,7 +11360,7 @@ dependencies = [
 [[package]]
 name = "sspi"
 version = "0.23.1"
-source = "git+https://github.com/matv-studio/Seamline?rev=5b9672cace973c00449614e12275bb2f8257fdde#5b9672cace973c00449614e12275bb2f8257fdde"
+source = "git+https://github.com/matv-studio/Seamline?rev=966c5b249d802be6b37e82ef038c0ce373319b03#966c5b249d802be6b37e82ef038c0ce373319b03"
 dependencies = [
  "async-dnssd",
  "async-recursion",
@@ -12005,7 +12002,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -14310,7 +14307,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -233,20 +233,6 @@ pub fn add_row(c: &mut Contact, list: List) -> Field {
     }
 }
 
-/// Moves a row to the next type label.
-pub fn cycle_label(c: &mut Contact, list: List, i: usize) {
-    let cur = match list {
-        List::Email => c.emails.get_mut(i).map(|x| &mut x.label),
-        List::Phone => c.phones.get_mut(i).map(|x| &mut x.label),
-        List::Address => c.addresses.get_mut(i).map(|x| &mut x.label),
-        List::Url => c.urls.get_mut(i).map(|x| &mut x.label),
-    };
-    if let Some(l) = cur {
-        *l = next_label(list, l).to_owned();
-        c.updated = crate::now();
-    }
-}
-
 /// The type label of row `i` of `list`.
 pub fn label_of(c: &Contact, list: List, i: usize) -> Option<String> {
     match list {
@@ -299,8 +285,6 @@ mod tests {
         let p = add_row(&mut c, List::Phone);
         assert_eq!(apply(&mut c, p, "call me"), Err(EditError::Phone));
         assert_eq!(apply(&mut c, p, "+33 1 99 00 12 34"), Ok(Applied::Changed));
-        cycle_label(&mut c, List::Phone, 0);
-        assert_eq!(c.phones[0].label, "Mobile");
         assert_eq!(apply(&mut c, Field::Email(0), ""), Ok(Applied::Removed));
         assert!(c.emails.is_empty());
         // D-252: the empty box after the last row adds one when typed in.

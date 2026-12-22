@@ -61,6 +61,25 @@ impl Vault {
         }
     }
 
+    /// Bytes of the Library's files a whole copy of the vault holds.
+    pub fn files_size(&self) -> Result<u64> {
+        let mut st = self.conn.prepare(
+            "SELECT id, length(sealed) FROM main.records WHERE kind = 'blob' AND deleted IS NULL",
+        )?;
+        let rows: Vec<(String, i64)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, n)| match (&self.blob_dir, n) {
+                (Some(dir), 0) => {
+                    std::fs::metadata(Self::piece_path(dir, &id)).map_or(0, |m| m.len())
+                }
+                _ => n as u64,
+            })
+            .sum())
+    }
+
     /// The pieces still in the vault file written to the folder, their rows emptied (a few
     /// at a time, each written before its row changes). Gives how many moved.
     pub fn externalize_blobs(&self) -> Result<usize> {
@@ -155,6 +174,7 @@ mod tests {
         // A backup copy made whole.
         let copy = d.path().join("copy.cleis");
         v.copy_to(&copy).unwrap();
+        assert!(v.files_size().unwrap() > 0);
         let away = d.path().join("away.cleis");
         v.copier().unwrap().copy_to(&away).unwrap();
         assert_eq!(

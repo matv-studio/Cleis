@@ -39,12 +39,6 @@ fn size_index(name: &str) -> Option<u8> {
     SIZES.iter().position(|x| *x == name).map(|i| i as u8 + 1)
 }
 
-impl Style {
-    pub fn color_name(&self) -> Option<&'static str> {
-        (self.color > 0).then(|| TONES[self.color as usize - 1])
-    }
-}
-
 /// A run of shown text (byte range in [`Parsed::text`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
@@ -883,7 +877,7 @@ mod tests {
         assert_eq!(p.text, "under red blue b");
         assert!(p.runs[0].style.underline);
         let red = p.runs.iter().find(|r| r.style.color != 0).unwrap();
-        assert_eq!(red.style.color_name(), Some("red"));
+        assert_eq!(TONES[red.style.color as usize - 1], "red");
         let blue = p.runs.iter().find(|r| r.style.bg != 0).unwrap();
         assert_eq!(&p.text[blue.range.clone()], "blue");
         assert!(p.runs.last().unwrap().style.bold);
