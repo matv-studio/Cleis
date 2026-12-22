@@ -403,6 +403,21 @@ impl CleisApp {
         change: impl Fn(&mut cleis_core::contact::SharedLabels, i64),
         cx: &mut Context<Self>,
     ) {
+        // D-310: their place is the common space, made now by an admin when there is none yet.
+        let users: Vec<String> = self.session().map_or_else(Vec::new, |s| {
+            s.all_orgs()
+                .map(|o| o.m.key())
+                .filter(|k| {
+                    s.contacts.iter().any(|c| {
+                        labels.iter().any(|l| has(c, l))
+                            && s.org_of(c.space).is_some_and(|x| x.m.key() == *k)
+                    })
+                })
+                .collect()
+        });
+        for k in users {
+            self.ensure_calendar(&k, cx);
+        }
         let Some(s) = self.session() else { return };
         let now = cleis_core::now();
         let mut spaces = std::collections::BTreeSet::new();
@@ -546,8 +561,21 @@ pub fn label_row_events(
     )
 }
 
-/// The contacts space holding an organization's shared label colours (D-242): the one that
-/// already holds them (22/12/2026), else its "Uncategorized", else its first contacts folder.
+/// The organization's common space (its calendar's), which is never deleted (D-310): what all
+/// its members share is kept there.
+fn common_space(s: &Session, org: &str) -> Option<cleis_core::SpaceId> {
+    // While the vault is read again, the calendars are still among the spaces.
+    super::agenda_org::calendar_of(s, org).or_else(|| {
+        s.spaces
+            .iter()
+            .find(|sp| sp.calendar && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))
+            .map(|sp| sp.id)
+    })
+}
+
+/// The space holding an organization's shared label colours (D-242): its common space (D-310);
+/// without one yet, the contacts folder that already holds them (22/12/2026), else its
+/// "Uncategorized", else its first contacts folder.
 pub fn shared_space(s: &Session, org: &str) -> Option<cleis_core::SpaceId> {
     shared_space_but(s, org, None)
 }
@@ -569,6 +597,9 @@ fn shared_space_but(
     org: &str,
     but: Option<cleis_core::SpaceId>,
 ) -> Option<cleis_core::SpaceId> {
+    if let Some(c) = common_space(s, org).filter(|c| Some(*c) != but) {
+        return Some(c);
+    }
     let spaces: Vec<_> = contact_spaces(s, org)
         .into_iter()
         .filter(|sp| Some(*sp) != but)
@@ -616,16 +647,52 @@ pub fn keep_colours_of(s: &mut Session, space: cleis_core::SpaceId) {
     }
 }
 
+/// D-310: the colours kept in an organization's contacts folders (Cleis before 0.5.8 still
+/// writes them there) join those of its common space, each label's later choice kept. Written
+/// only when it changes something.
+pub fn gather(s: &mut Session) {
+    let orgs: Vec<String> = s.all_orgs().map(|o| o.m.key()).collect();
+    for org in orgs {
+        let Some(to) = common_space(s, &org) else {
+            continue;
+        };
+        if !s.may(to, cleis_core::org::Perm::Edit) {
+            continue;
+        }
+        let spaces = contact_spaces(s, &org);
+        let now = s
+            .shared_labels
+            .iter()
+            .find(|x| x.space == to)
+            .cloned()
+            .unwrap_or_else(|| cleis_core::contact::SharedLabels {
+                space: to,
+                ..Default::default()
+            });
+        let all = s
+            .shared_labels
+            .iter()
+            .filter(|x| spaces.contains(&x.space))
+            .fold(now.clone(), |a, x| a.merged(x));
+        if !all.same_choices(&now) && s.vault.put_shared_labels(&all).is_ok() {
+            s.shared_labels.retain(|y| y.space != to);
+            s.shared_labels.push(all);
+        }
+    }
+}
+
 /// 22/12/2026: an organization that has no label colours any more (its record lost) gets this
 /// member's own, for the labels and trades its contacts carry; the others' Cleis merge theirs.
 pub fn share_mine_if_none(s: &mut Session) {
     let orgs: Vec<String> = s.all_orgs().map(|o| o.m.key()).collect();
     for org in orgs {
         let spaces = contact_spaces(s, &org);
+        let common = common_space(s, &org);
         if spaces.is_empty()
-            || s.shared_labels
-                .iter()
-                .any(|x| spaces.contains(&x.space) && !x.stamps.is_empty())
+            || s.shared_labels.iter().any(|x| {
+                (spaces.contains(&x.space) || Some(x.space) == common)
+                    && x.stamps.keys().any(|k| !k.starts_with('\u{1}'))
+            })
         {
             continue;
         }
@@ -641,7 +708,9 @@ pub fn share_mine_if_none(s: &mut Session) {
             .filter(|(l, c)| !c.is_empty() && used(l))
             .map(|(l, c)| (l.clone(), c.clone()))
             .collect();
-        let Some(space) = shared_space(s, &org).filter(|_| !mine.is_empty()) else {
+        let Some(space) = shared_space(s, &org)
+            .filter(|sp| !mine.is_empty() && s.may(*sp, cleis_core::org::Perm::Edit))
+        else {
             continue;
         };
         let at = s

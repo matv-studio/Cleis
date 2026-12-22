@@ -558,6 +558,10 @@ pub fn personal_default(s: &Session) -> Option<SpaceId> {
 
 /// The organization's "Uncategorized" space, if made.
 pub fn unfiled_of(s: &Session, org: &str) -> Option<SpaceId> {
+    let only = crate::org::only_space(s, org, "unfiled");
+    if only.is_some_and(|id| s.spaces.iter().any(|x| x.id == id)) {
+        return only;
+    }
     s.spaces
         .iter()
         .find(|sp| sp.unfiled && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))

@@ -2388,6 +2388,202 @@ fn contact_field_travels_to_a_member(cx: &mut TestAppContext) {
     });
 }
 
+/// D-310 (Seamline S-18): what belongs to the organization is kept by its server, for every
+/// member: one "Uncategorized" whoever makes it, the label colours outlive the folder they
+/// were in, the columns reach the others, an item erased then put back is taken back.
+#[gpui_kit::test]
+fn what_the_organization_shares_is_kept_for_all(cx: &mut TestAppContext) {
+    use cleis_app::screens::{agenda_org::calendar_of, contacts::unfiled_of};
+    use cleis_core::column::{ColumnKind, ColumnScope, Table, Value, add_custom};
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let okey = session(cx, &lea, |s| s.org.as_ref().unwrap().m.key());
+    lea.update(cx, |a, cx| {
+        a.org_new_contacts_space("Uncategorized".into(), true, cx)
+    });
+    sync(cx, &lea);
+    let first = session(cx, &lea, |s| unfiled_of(s, &okey).expect("its space"));
+    let only = |cx: &mut TestAppContext, u: &str| {
+        session(cx, &lea, |s| {
+            s.org
+                .as_ref()
+                .unwrap()
+                .state
+                .as_ref()
+                .unwrap()
+                .only
+                .get(u)
+                .copied()
+        })
+    };
+    assert_eq!(only(cx, "unfiled"), Some(first));
+
+    // Another computer makes it at the same time (this one does not know of it yet): refused by
+    // the server, and the contact already typed in it goes to the one kept.
+    let (second, cid) = lea.update(cx, |a, cx| {
+        let s = a.session().unwrap();
+        s.org.as_mut().unwrap().state.as_mut().unwrap().only.clear();
+        let sp = a
+            .org_new_contacts_space("Uncategorized".into(), true, cx)
+            .unwrap();
+        let s = a.session().unwrap();
+        let mut c = cleis_core::Contact::person(sp, "Anouk", "Example");
+        c.labels.insert("Client".into());
+        s.vault.put_contact(&c).unwrap();
+        s.contacts.push(c.clone());
+        (sp, c.id)
+    });
+    assert_ne!(second, first);
+    cx.run_until_parked();
+    for _ in 0..3 {
+        sync(cx, &lea);
+    }
+    session(cx, &lea, |s| {
+        let c = s.contacts.iter().find(|c| c.id == cid).expect("kept");
+        assert_eq!(c.space, first, "in the organization's own");
+        assert_eq!(s.spaces.iter().filter(|x| x.unfiled).count(), 1);
+        assert_eq!(s.vault.space_len(second), 0);
+        assert!(s.org.as_ref().unwrap().refused_only.is_empty());
+    });
+
+    // A label's colour: in the common space (made for it), which cannot be deleted.
+    lea.update(cx, |a, cx| a.set_contact_label_color("Client", "teal", cx));
+    sync(cx, &lea);
+    sync(cx, &lea);
+    let cal = session(cx, &lea, |s| {
+        calendar_of(s, &okey).expect("made for the colours")
+    });
+    assert_eq!(only(cx, "calendar"), Some(cal));
+    session(cx, &lea, |s| {
+        let x = s.shared_labels.iter().find(|x| x.space == cal).unwrap();
+        assert_eq!(x.color("Client"), Some("teal"));
+        assert!(cleis_app::org::is_kept_space(s, cal));
+        assert!(!cleis_app::org::is_kept_space(s, first));
+    });
+    // A Cleis before 0.5.8 writes a colour in the folder: it joins the others.
+    lea.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let mut old = cleis_core::contact::SharedLabels {
+            space: first,
+            ..Default::default()
+        };
+        old.set("VIP", "orange", 50);
+        old.set("Client", "red", 50);
+        s.vault.put_shared_labels(&old).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+        let x = s.shared_labels.iter().find(|x| x.space == cal).unwrap();
+        assert_eq!(x.color("VIP"), Some("orange"));
+        assert_eq!(x.color("Client"), Some("teal"), "the later choice");
+    });
+
+    // A column of the organization's items.
+    let general = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("General".into(), cx))
+        .unwrap();
+    sync(cx, &lea);
+    let (eid, col) = lea.update(cx, |a, cx| {
+        let s = a.session().unwrap();
+        let col = add_custom(
+            &mut s.columns,
+            Table::Vault,
+            "Contract",
+            ColumnKind::Text,
+            ColumnScope::AllSpaces,
+        )
+        .unwrap();
+        let mut e = cleis_core::Entry::new(general, "Figma");
+        e.fields.insert(col.clone(), Value::Text("C-12".into()));
+        s.vault.put_entry(&e).unwrap();
+        s.entries.push(e.clone());
+        a.save_columns(cx);
+        (e.id, col)
+    });
+    sync(cx, &lea);
+
+    // Hugo invited and joining.
+    act(cx, lh, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    act(cx, lh, |w, cx| w.click("set-Members", cx));
+    act(cx, lh, |w, cx| w.click("invite", cx));
+    act(cx, lh, |w, cx| {
+        w.click("inv-email", cx);
+        w.input("hugo@example-studio.com", cx);
+        w.click("inv-name", cx);
+        w.input("Hugo Bernard", cx);
+        w.click("inv-send", cx);
+    });
+    let hugo_code = session(cx, &lea, |s| {
+        s.org.as_ref().unwrap().ui.invite_code.clone().unwrap()
+    });
+    act(cx, lh, |w, cx| w.click("invite-done", cx));
+    sync(cx, &lea);
+    let (hh, hugo) = open(cx, &dir.path().join("hugo.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, hh, &addr, &hugo_code, None);
+    sync(cx, &hugo);
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let c = s.columns.iter().find(|c| c.id == col).expect("the column");
+        assert_eq!((c.name.as_str(), c.visible), ("Contract", false));
+        assert!(
+            s.shared_labels
+                .iter()
+                .any(|x| x.color("Client") == Some("teal"))
+        );
+    });
+    // Renamed by Lea: renamed for Hugo.
+    lea.update(cx, |a, cx| {
+        let s = a.session().unwrap();
+        s.columns.iter_mut().find(|c| c.id == col).unwrap().name = "Contract no.".into();
+        a.save_columns(cx);
+    });
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        let c = s.columns.iter().find(|c| c.id == col).unwrap();
+        assert_eq!(c.name, "Contract no.");
+    });
+
+    // Erased for good by Lea, then put back (Ctrl+Z): the server takes it, Hugo has it again.
+    let entry = session(cx, &lea, |s| {
+        let e = s.entries.iter().find(|e| e.id == eid).unwrap().clone();
+        s.vault.purge_entry(eid).unwrap();
+        e
+    });
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert!(!s.entries.iter().any(|e| e.id == eid))
+    });
+    session(cx, &lea, |s| s.vault.put_entry(&entry).unwrap());
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    session(cx, &hugo, |s| {
+        assert!(s.entries.iter().any(|e| e.id == eid))
+    });
+
+    // The contacts folder deleted: the colours stay.
+    lea.update(cx, |a, cx| a.org_delete_space(first, cx));
+    cx.run_until_parked();
+    sync(cx, &lea);
+    sync(cx, &hugo);
+    for app in [&lea, &hugo] {
+        session(cx, app, |s| {
+            assert!(!s.spaces.iter().any(|x| x.id == first));
+            let x = s.shared_labels.iter().find(|x| x.space == cal).unwrap();
+            assert_eq!(x.color("Client"), Some("teal"));
+            assert_eq!(x.color("VIP"), Some("orange"));
+        });
+    }
+}
+
 /// D-305 (mockup 98): every space not reserved is every member's, admins included (an admin
 /// left out of a contacts folder saw no contacts); Spaces cut by kind; a reserved space of
 /// another stays apart.

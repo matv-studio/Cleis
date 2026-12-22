@@ -467,6 +467,7 @@ impl MobileApp {
             rows.retain(|r| k.contains(&r.space));
         }
         let push = Changes {
+            again: s.vault.org_again(&rows).unwrap_or_default(),
             rows,
             purged: s.vault.org_unsent_purges(&key).unwrap_or_default(),
             seq: 0,

@@ -121,6 +121,10 @@ impl Vault {
         let tx = self.conn.unchecked_transaction()?;
         for db in DBS {
             self.conn.execute(
+                &format!("DELETE FROM {db}.again WHERE id IN (SELECT id FROM {db}.records WHERE space = ?1)"),
+                [id.to_string()],
+            )?;
+            self.conn.execute(
                 &format!("DELETE FROM {db}.records WHERE space = ?1"),
                 [id.to_string()],
             )?;
@@ -140,6 +144,50 @@ impl Vault {
         tx.commit()?;
         self.space_keys.remove(&id);
         Ok(())
+    }
+
+    /// Records (kept, in the trash) of a space.
+    pub fn space_len(&self, id: SpaceId) -> usize {
+        self.conn
+            .query_row(
+                "SELECT count(*) FROM records WHERE space = ?1",
+                [id.to_string()],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_or(0, |n| usize::try_from(n).unwrap_or(0))
+    }
+
+    /// D-310: `from`, made here at the same time as `to` elsewhere and refused by the server
+    /// (the organization has one of them), leaves its records to `to`; it is then gone. The
+    /// server never had these records: they are sent as new ones.
+    pub fn fold_space(&mut self, from: SpaceId, to: SpaceId) -> Result<()> {
+        let (a, b) = (from.to_string(), to.to_string());
+        let rows: Vec<(String, String, Vec<u8>, i64)> = {
+            let mut st = self.conn.prepare(
+                "SELECT kind, id, sealed, updated FROM records WHERE space = ?1 AND deleted IS NULL",
+            )?;
+            st.query_map([&a], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for (kind, id, sealed, updated) in rows {
+            let plain =
+                zeroize::Zeroizing::new(open(self.key(from)?, &aad(&kind, &id, &from), &sealed)?);
+            // The space is named in most records, and in the id of those made once per space.
+            let plain = match std::str::from_utf8(&plain) {
+                Ok(t) if t.contains(&a) => zeroize::Zeroizing::new(t.replace(&a, &b).into_bytes()),
+                _ => plain,
+            };
+            let new = id.replace(&a, &b);
+            let there = self
+                .conn
+                .prepare("SELECT 1 FROM records WHERE kind = ?1 AND id = ?2 AND space = ?3")?
+                .exists(params![kind, new, b])?;
+            if there {
+                continue;
+            }
+            self.put_raw(&kind, &new, to, updated, &plain)?;
+        }
+        self.remove_org_space(from)
     }
 
     /// A new organization space: its key, wrapped to this account, kept here at once. Returns
@@ -214,6 +262,22 @@ impl Vault {
         Ok(rows)
     }
 
+    /// Among `rows` about to be sent, those written again after being erased (D-310): the
+    /// server takes back only these.
+    pub fn org_again(&self, rows: &[Row]) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare(
+            "SELECT 1 FROM (SELECT kind, id FROM main.again UNION ALL SELECT kind, id FROM vol.again)
+             WHERE kind = ?1 AND id = ?2",
+        )?;
+        let mut out = vec![];
+        for r in rows {
+            if st.exists([&r.kind, &r.id])? {
+                out.push((r.kind.clone(), r.id.clone()));
+            }
+        }
+        Ok(out)
+    }
+
     /// The server answered a push: rows it took are agreed; rows it refused are agreed too (its
     /// own copy comes back with the next pull), erasures are sent.
     pub fn org_pushed(&self, rows: &[Row], purges: &[(String, String)]) -> Result<()> {
@@ -223,6 +287,10 @@ impl Vault {
                 self.conn.execute(
                     &format!("UPDATE {db}.records SET pushed = ?3 WHERE kind = ?1 AND id = ?2 AND changed = ?3"),
                     params![r.kind, r.id, r.changed],
+                )?;
+                self.conn.execute(
+                    &format!("DELETE FROM {db}.again WHERE kind = ?1 AND id = ?2"),
+                    params![r.kind, r.id],
                 )?;
             }
             for (k, i) in purges {
@@ -347,8 +415,36 @@ impl Vault {
                    changed = excluded.changed, pushed = excluded.changed"),
                 params![r.kind, r.id, r.space.to_string(), r.sealed, r.rev, r.updated, r.deleted, r.changed],
             )?;
+            // D-310: put back by another member: no longer erased here either (an erasure of
+            // this computer not sent yet still goes).
+            for db in DBS {
+                self.conn.execute(
+                    &format!("DELETE FROM {db}.purged WHERE kind = ?1 AND id = ?2 AND sent = 1"),
+                    params![r.kind, r.id],
+                )?;
+            }
         }
         for (k, i) in purged {
+            // D-310: remembered, so that writing it again here tells the server it is on purpose.
+            let space: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT space FROM records WHERE kind = ?1 AND id = ?2",
+                    params![k, i],
+                    |x| x.get(0),
+                )
+                .optional()?;
+            let db = match space.as_deref().and_then(|s| s.parse().ok()) {
+                Some(s) => self.sch(SpaceId(s))?,
+                None => "vol",
+            };
+            self.conn.execute(
+                &format!(
+                    "INSERT INTO {db}.purged(kind, id, at, space, sent) VALUES (?1, ?2, ?3, ?4, 1)
+                 ON CONFLICT(kind, id) DO UPDATE SET sent = 1"
+                ),
+                params![k, i, crate::now_ms(), space],
+            )?;
             for db in DBS {
                 n += self.conn.execute(
                     &format!("DELETE FROM {db}.records WHERE kind = ?1 AND id = ?2"),
@@ -581,6 +677,69 @@ mod tests {
     use crate::{EncryptionMode, LockedVault, SpaceInfo, SpaceKind, Vault};
     use cleis_core::{Entry, SpaceId};
     use seamline_crypto::KdfParams;
+
+    /// D-310: an item erased for good then written again (Ctrl+Z) is sent as put back on
+    /// purpose, here and on a computer that learnt the erasure from the server; one that did
+    /// not know says nothing.
+    #[test]
+    fn erased_then_written_again_is_said() {
+        let d = tempfile::tempdir().unwrap();
+        let new = |n: &str| {
+            Vault::create(&d.path().join(n), "pw", KdfParams::insecure_for_tests()).unwrap()
+        };
+        let (mut a, mut b) = (new("a"), new("b"));
+        let info = SpaceInfo {
+            id: SpaceId::new(),
+            name: "General".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: false,
+            unfiled: false,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+            library: false,
+        };
+        let (sealed, _, key) = a.create_org_space("org1", info.clone()).unwrap();
+        let w = super::wrap_for(&key, info.id, &b.account_public()).unwrap();
+        b.put_org_space("org1", info.id, &sealed, &w, 1).unwrap();
+        let e = Entry::new(info.id, "Figma");
+        let id = vec![("entry".to_owned(), e.id.to_string())];
+        a.put_entry(&e).unwrap();
+        let rows = a.org_dirty("org1").unwrap();
+        assert!(a.org_again(&rows).unwrap().is_empty());
+        a.org_pushed(&rows, &[]).unwrap();
+        b.org_apply(&rows, &[]).unwrap();
+        b.put_entry(&e).unwrap();
+        assert!(
+            b.org_again(&b.org_dirty("org1").unwrap())
+                .unwrap()
+                .is_empty()
+        );
+
+        a.purge_entry(e.id).unwrap();
+        a.org_pushed(&[], &id).unwrap();
+        a.put_entry(&e).unwrap();
+        let rows = a.org_dirty("org1").unwrap();
+        assert_eq!(a.org_again(&rows).unwrap(), id);
+        a.org_pushed(&rows, &[]).unwrap();
+        assert!(a.org_again(&rows).unwrap().is_empty(), "said once");
+
+        // Learnt from the server, then written again here.
+        b.org_apply(&[], &id).unwrap();
+        assert!(b.entries().unwrap().is_empty());
+        b.put_entry(&e).unwrap();
+        assert_eq!(b.org_again(&b.org_dirty("org1").unwrap()).unwrap(), id);
+        // Erased again: nothing to put back.
+        b.purge_entry(e.id).unwrap();
+        assert!(b.org_again(&rows).unwrap().is_empty());
+        // Put back by the other one: here again, not erased any more.
+        b.org_pushed(&[], &id).unwrap();
+        b.org_apply(&rows, &[]).unwrap();
+        assert_eq!(b.entries().unwrap().len(), 1);
+    }
 
     /// 16/12/2026: two members' label colours set apart by the sync, not lost.
     #[test]

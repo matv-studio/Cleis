@@ -157,6 +157,11 @@ pub fn org_subs_follow(s: &mut Session) -> bool {
 
 /// The calendar space of the organization `key`, when this vault has its key.
 pub fn calendar_of(s: &Session, key: &str) -> Option<SpaceId> {
+    // D-310: the one the server names, when there are several.
+    let only = crate::org::only_space(s, key, "calendar");
+    if only.is_some_and(|id| s.agenda.spaces.iter().any(|x| x.id == id)) {
+        return only;
+    }
     s.agenda
         .spaces
         .iter()

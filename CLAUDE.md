@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-300,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-310,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -1045,3 +1045,11 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   fusionnée par l'appli (`clabel`, page) ne se réécrit que si la fusion change le contenu
   (`to_write`, `changed`) : une copie mise à part diffère par son chiffrement seul. Envois
   répétés : `org::hold_runaways` (essai `a_record_sent_in_a_loop_is_slowed_down`).
+- Partagé par l'organisation (D-310) : ce que tous les membres partagent va dans l'espace commun
+  (`contact_labels::common_space`, celui du calendrier, jamais supprimé), dans sa fiche
+  `SharedLabels` (clé `\u{1}…`) ou dans celle de l'espace concerné ; jamais dans un dossier que
+  l'on peut supprimer. Espace unique : `org::only_space(s, clé, "calendar"|"unfiled"|"admins")`,
+  `org::admin_space` (jamais `o.hidden` : il tient aussi les espaces de Reelin). Essai
+  `what_the_organization_shares_is_kept_for_all`.
+- Place du conteneur : quand il manque de la place, `cargo clean -p` sur nos crates (les vieilles
+  variantes de cleis-core et seamline-server pesaient 9 Go), jamais `out` à la main.

@@ -375,13 +375,7 @@ impl CleisApp {
             return;
         }
         let Some(w) = work else { return };
-        let have = self.session().and_then(|s| {
-            let o = s.org.as_ref()?;
-            o.hidden
-                .iter()
-                .find(|sp| s.vault.space_key(**sp).is_some())
-                .copied()
-        });
+        let have = self.session().and_then(|s| crate::org::admin_space(s));
         let Some(space) = have.or_else(|| self.org_new_admin_space(cx)) else {
             return;
         };

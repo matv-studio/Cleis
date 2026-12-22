@@ -161,11 +161,7 @@ pub fn offered(s: &Session) -> bool {
 
 /// The admins' space of the organization shown, when this vault opens it.
 pub fn admin_space(s: &Session) -> Option<SpaceId> {
-    let o = s.org.as_ref()?;
-    o.hidden
-        .iter()
-        .find(|sp| s.vault.space_key(**sp).is_some())
-        .copied()
+    crate::org::admin_space(s)
 }
 
 pub fn is_admin(s: &Session) -> bool {

@@ -220,7 +220,8 @@ impl Vault {
                  DELETE FROM purged WHERE space IN (SELECT id FROM spaces WHERE org IS NOT NULL);
                  DELETE FROM spaces WHERE org IS NOT NULL;
                  DELETE FROM meta WHERE key LIKE 'org_seq:%';
-                 DELETE FROM merges;",
+                 DELETE FROM merges;
+                 DELETE FROM again;",
             )?;
             if let Some(l) = left {
                 c.execute(

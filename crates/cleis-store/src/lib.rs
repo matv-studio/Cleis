@@ -220,6 +220,7 @@ fn attach_volatile(conn: &Connection) -> Result<()> {
                space TEXT, sent INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (kind, id)) STRICT;
              CREATE TABLE vol.merges (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL,
                sealed BLOB NOT NULL, at INTEGER NOT NULL) STRICT;
+             CREATE TABLE vol.again (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id)) STRICT;
              CREATE TABLE vol.cursors (org TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT;",
         )?;
     }
@@ -263,6 +264,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     // app to merge it into the kept one (`Vault::take_merges`).
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS merges (kind TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL, sealed BLOB NOT NULL, at INTEGER NOT NULL) STRICT;",
+    )?;
+    // D-310: records of an organization written again after being erased, until its server has
+    // taken them back (`Changes::again`).
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS again (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id)) STRICT;",
     )?;
     // Organization spaces (D-59): which organization a space comes from (NULL: this vault's own),
     // its key generation; for records, the `changed` last agreed with the server; for erasures
@@ -694,11 +700,27 @@ impl Vault {
                changed = MAX(excluded.changed, records.changed + 1)"),
             params![kind, id, space.to_string(), sealed, updated, now_ms(), rev + 1],
         )?;
-        // Written again after being erased (Ctrl+Z in the calendar): no longer erased.
+        self.unerase(kind, id, space)
+    }
+
+    /// Written again after being erased (Ctrl+Z in the calendar): no longer erased; in an
+    /// organization's space, its server is told so with the record (D-310).
+    fn unerase(&self, kind: &str, id: &str, space: SpaceId) -> Result<()> {
+        let mut was = 0;
         for db in DBS {
-            self.conn.execute(
+            was += self.conn.execute(
                 &format!("DELETE FROM {db}.purged WHERE kind = ?1 AND id = ?2"),
                 params![kind, id],
+            )?;
+        }
+        if was > 0 {
+            let db = self.sch(space)?;
+            self.conn.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO {db}.again(kind, id)
+                     SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM {db}.spaces WHERE id = ?3 AND org IS NOT NULL)"
+                ),
+                params![kind, id, space.to_string()],
             )?;
         }
         Ok(())
@@ -836,7 +858,19 @@ impl Vault {
              ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at, space = excluded.space, sent = excluded.sent"),
             params![kind, id, now_ms(), space, !org.unwrap_or(false)],
         )?;
+        self.no_again(kind, id)?;
         Ok(n == 1)
+    }
+
+    /// Not waiting to be taken back any more: erased once more, or the server has answered.
+    pub(crate) fn no_again(&self, kind: &str, id: &str) -> Result<()> {
+        for db in DBS {
+            self.conn.execute(
+                &format!("DELETE FROM {db}.again WHERE kind = ?1 AND id = ?2"),
+                params![kind, id],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn put_entry(&self, e: &Entry) -> Result<()> {
@@ -1009,13 +1043,7 @@ impl Vault {
                changed = MAX(excluded.changed, records.changed + 1)"),
             params![id, space.to_string(), sealed, cleis_core::now(), now_ms()],
         )?;
-        for db in DBS {
-            self.conn.execute(
-                &format!("DELETE FROM {db}.purged WHERE kind = 'blob' AND id = ?1"),
-                params![id],
-            )?;
-        }
-        Ok(())
+        self.unerase("blob", &id, space)
     }
     /// A piece as kept: its space and its sealed bytes (`None` when it has not come yet).
     pub fn sealed_blob(

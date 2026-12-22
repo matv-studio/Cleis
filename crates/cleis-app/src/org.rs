@@ -807,6 +807,13 @@ pub struct OrgSession {
     /// Spaces made here whose creation the server has not answered yet: a sync that does not
     /// list them yet leaves them (and their records) alone (lot 70, 10/12/2026).
     pub making: std::collections::BTreeSet<SpaceId>,
+    /// D-310: spaces made here for a use the organization already has a space for (another
+    /// computer made it first): their records go to that one once its key is here.
+    pub refused_only: BTreeMap<SpaceId, &'static str>,
+    /// The uses already named to the server by this session (`claim_spaces`).
+    pub claimed: std::collections::BTreeSet<&'static str>,
+    /// The admins' spaces among `hidden` (the others are another app's, Reelin).
+    pub admins: std::collections::BTreeSet<SpaceId>,
     /// Where the first of `full` resumes (a pull cut short, D-157).
     pub full_after: Option<(String, String)>,
     pub code: Option<CodePrompt>,
@@ -853,6 +860,41 @@ pub struct Live {
     pub waiting: bool,
     pub seen: cleis_core::org::Live,
     pub retry_at: i64,
+}
+
+/// The server's refusal of a second space of a use the organization has one of (S-18).
+const ONLY_ONE: &str = "only_one";
+
+/// D-310: the space the server names for `only` in the organization `key`, when it opens here.
+pub fn only_space(s: &Session, key: &str, only: &str) -> Option<SpaceId> {
+    let o = s.all_orgs().find(|o| o.m.key() == key)?;
+    let id = *o.state.as_ref()?.only.get(only)?;
+    s.vault.space_key(id).map(|_| id)
+}
+
+/// D-310: the admins' space of the organization shown, when it opens here: the one the server
+/// names, else one marked so (never another app's hidden space).
+pub fn admin_space(s: &Session) -> Option<SpaceId> {
+    let o = s.org.as_ref()?;
+    only_space(s, &o.m.key(), "admins").or_else(|| {
+        o.admins
+            .iter()
+            .find(|sp| s.vault.space_key(**sp).is_some())
+            .copied()
+    })
+}
+
+/// D-310: a space that holds what the whole organization shares is never deleted (a second one,
+/// made before the server kept count, may be).
+pub fn is_kept_space(s: &Session, id: SpaceId) -> bool {
+    let Some(o) = s.org_of(id) else { return false };
+    KEPT_SPACES
+        .iter()
+        .any(|u| match o.state.as_ref().and_then(|st| st.only.get(*u)) {
+            Some(x) => *x == id,
+            None if *u == "calendar" => s.agenda.spaces.iter().any(|x| x.id == id),
+            None => o.admins.contains(&id),
+        })
 }
 
 impl OrgSession {
@@ -1050,6 +1092,9 @@ impl CleisApp {
                 super_key: None,
                 full: vec![],
                 making: Default::default(),
+                refused_only: Default::default(),
+                claimed: Default::default(),
+                admins: Default::default(),
                 full_after: None,
                 code: None,
                 pin,
@@ -1764,6 +1809,7 @@ impl CleisApp {
         }
         let Some(o) = s.org.as_mut() else { return };
         let push = Changes {
+            again: s.vault.org_again(&rows).unwrap_or_default(),
             rows,
             purged: s.vault.org_unsent_purges(&key).unwrap_or_default(),
             seq: 0,
@@ -2177,6 +2223,7 @@ impl CleisApp {
     fn org_followups(&mut self, cx: &mut Context<Self>) {
         self.promote_old_admins(cx);
         self.give_everyones(cx);
+        self.claim_spaces(cx);
         let Some(s) = self.session() else { return };
         let Some(o) = s.org.as_ref() else { return };
         let Some(st) = o.state.as_ref() else { return };
@@ -2370,7 +2417,11 @@ impl CleisApp {
         };
         let task = cx.background_spawn(async move {
             let r: Result<R, NetError> = conn.call(path, &req);
-            (r.map_err(|e| e.to_string()), conn.client.token.clone())
+            let r = r.map_err(|e| match e.code() {
+                Some(ONLY_ONE) => ONLY_ONE.to_owned(),
+                _ => e.to_string(),
+            });
+            (r, conn.client.token.clone())
         });
         cx.spawn(async move |this, cx| {
             let (r, token) = task.await;
@@ -2380,10 +2431,91 @@ impl CleisApp {
                         o.token = token;
                         o.again = true;
                     }
-                    if let Err(e) = &r {
+                    if let Err(e) = &r
+                        && e != ONLY_ONE
+                    {
                         app.toast_for(e.clone(), 6, cx);
                     }
                     then(app, r, cx);
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// D-310: an organization made before Seamline 0.5.10: an admin's Cleis names to the server
+    /// the space of each use it has one of (its calendar and shared choices, its uncategorized
+    /// contacts, its admins' space); the first named stays. Said quietly: an older server does
+    /// not know the request.
+    fn claim_spaces(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let Some(o) = s.org.as_ref() else { return };
+        let Some(st) = o.state.as_ref() else { return };
+        if o.m.in_folder() || !o.can(Perm::Manage) {
+            return;
+        }
+        let key = o.m.key();
+        // The fullest first, then the oldest: two admins' Cleis choose alike.
+        let pick = |v: Vec<SpaceId>| {
+            v.into_iter()
+                .filter(|id| {
+                    !o.making.contains(id)
+                        && s.vault.space_key(*id).is_some()
+                        && st.spaces.iter().any(|x| x.id == *id && !x.reserved)
+                })
+                .min_by_key(|id| (std::cmp::Reverse(s.vault.space_len(*id)), *id))
+        };
+        let ours = |id: &SpaceId| s.org_of(*id).is_some_and(|x| x.m.key() == key);
+        let of = |v: &[SpaceInfo], unfiled: bool| -> Vec<SpaceId> {
+            v.iter()
+                .filter(|x| (!unfiled || x.unfiled) && ours(&x.id))
+                .map(|x| x.id)
+                .collect()
+        };
+        let asks: Vec<OnlySpace> = [
+            ("calendar", of(&s.agenda.spaces, false)),
+            ("unfiled", of(&s.spaces, true)),
+            ("admins", o.admins.iter().copied().collect()),
+        ]
+        .into_iter()
+        .filter(|(u, _)| !st.only.contains_key(*u) && !o.claimed.contains(u))
+        .filter_map(|(u, v)| {
+            Some(OnlySpace {
+                only: u.to_owned(),
+                space: pick(v)?,
+            })
+        })
+        .collect();
+        if asks.is_empty() {
+            return;
+        }
+        let Some(mut conn) = self.org_conn() else {
+            return;
+        };
+        if let Some(o) = self.session().and_then(|s| s.org.as_mut()) {
+            for u in ["calendar", "unfiled", "admins"] {
+                if asks.iter().any(|a| a.only == u) {
+                    o.claimed.insert(u);
+                }
+            }
+        }
+        let task = cx.background_spawn(async move {
+            let mut done = false;
+            for a in asks {
+                done |= conn.call::<_, OnlySpace>("/v1/spaces/only", &a).is_ok();
+            }
+            (done, conn.client.token.clone())
+        });
+        cx.spawn(async move |this, cx| {
+            let (done, token) = task.await;
+            this.update(cx, |app, cx| {
+                app.in_org(&key, |app| {
+                    if let Some(o) = app.session().and_then(|s| s.org.as_mut()) {
+                        o.token = token;
+                        o.again |= done;
+                    }
                 });
                 cx.notify();
             })
@@ -3426,6 +3558,23 @@ impl CleisApp {
         let s = self.session()?;
         let o = s.org.as_ref()?;
         let st = o.state.as_ref()?;
+        // D-310 (Seamline S-18): one per organization. The server refuses a second one, made on
+        // another computer at the same time; already there, it is used, or waited for when its
+        // key has not come yet. A shared folder has no server to say which came first.
+        let only = (!o.m.in_folder())
+            .then_some(if calendar {
+                Some("calendar")
+            } else if unfiled {
+                Some("unfiled")
+            } else if admin {
+                Some("admins")
+            } else {
+                None
+            })
+            .flatten();
+        if let Some(there) = only.and_then(|u| st.only.get(u)).copied() {
+            return s.vault.space_key(there).map(|_| there);
+        }
         let info = SpaceInfo {
             id: SpaceId::new(),
             name: name.trim().into(),
@@ -3493,10 +3642,15 @@ impl CleisApp {
                 None
             },
             recovery_wrapped: wrap_to(&recovery),
+            only: only.map(str::to_owned),
         };
         if let Some(o) = s.org.as_mut() {
             o.names.insert(info.id, info.name.clone());
             o.making.insert(info.id);
+            if admin {
+                o.hidden.insert(info.id);
+                o.admins.insert(info.id);
+            }
         }
         let _ = crate::sync::reload(s);
         let id = info.id;
@@ -3511,6 +3665,17 @@ impl CleisApp {
             "/v1/spaces",
             req,
             move |app, r, cx| {
+                // D-310: made elsewhere at the same time: what is in it goes to the other one
+                // at the next sync (`apply_state`), nothing is lost.
+                if let (Err(e), Some(u)) = (&r, only)
+                    && e == ONLY_ONE
+                {
+                    if let Some(o) = app.session().and_then(|s| s.org.as_mut()) {
+                        o.refused_only.insert(id, u);
+                    }
+                    cx.notify();
+                    return;
+                }
                 // Kept as being made until a sync's state lists it (an answer to an earlier sync
                 // may still come without it); refused, it is not being made any more.
                 if r.is_err()
@@ -4459,6 +4624,9 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
             if info.admin || info.app.is_some() {
                 o.hidden.insert(sv.id);
             }
+            if info.admin {
+                o.admins.insert(sv.id);
+            }
             names.insert(sv.id, info.name);
         }
     }
@@ -4475,6 +4643,21 @@ fn apply_state(s: &mut Session, st: State, changes: &Changes) {
     o.m.name.clone_from(&st.org.name);
     let was_locked = o.offline_locked;
     o.offline_locked = false;
+    // D-310: what a space refused here (the organization has one already) holds goes to the
+    // organization's own.
+    for (from, only) in o.refused_only.clone() {
+        let Some(to) = st.only.get(only).copied() else {
+            continue;
+        };
+        if s.vault.space_key(to).is_some() && s.vault.fold_space(from, to).is_ok() {
+            o.refused_only.remove(&from);
+            o.making.remove(&from);
+            o.hidden.remove(&from);
+            o.admins.remove(&from);
+            o.again = true;
+            changed = true;
+        }
+    }
     o.state = Some(st);
     if pins_changed || renamed {
         save_memberships(s);

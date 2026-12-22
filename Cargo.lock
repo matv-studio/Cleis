@@ -10492,8 +10492,8 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
 name = "seamline-crypto"
-version = "0.5.9"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.9#aba177a5290d81206b27bab7b211dbe26d5a8e8d"
+version = "0.5.10"
+source = "git+https://github.com/matv-studio/Seamline?rev=8dcf81e7d5ffb03d6f7b009e4112344a323e8525#8dcf81e7d5ffb03d6f7b009e4112344a323e8525"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -10514,8 +10514,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-net"
-version = "0.5.9"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.9#aba177a5290d81206b27bab7b211dbe26d5a8e8d"
+version = "0.5.10"
+source = "git+https://github.com/matv-studio/Seamline?rev=8dcf81e7d5ffb03d6f7b009e4112344a323e8525#8dcf81e7d5ffb03d6f7b009e4112344a323e8525"
 dependencies = [
  "rustls",
  "seamline-crypto",
@@ -10527,8 +10527,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-proto"
-version = "0.5.9"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.9#aba177a5290d81206b27bab7b211dbe26d5a8e8d"
+version = "0.5.10"
+source = "git+https://github.com/matv-studio/Seamline?rev=8dcf81e7d5ffb03d6f7b009e4112344a323e8525#8dcf81e7d5ffb03d6f7b009e4112344a323e8525"
 dependencies = [
  "data-encoding",
  "hmac 0.13.0",
@@ -10545,8 +10545,8 @@ dependencies = [
 
 [[package]]
 name = "seamline-server"
-version = "0.5.9"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.9#aba177a5290d81206b27bab7b211dbe26d5a8e8d"
+version = "0.5.10"
+source = "git+https://github.com/matv-studio/Seamline?rev=8dcf81e7d5ffb03d6f7b009e4112344a323e8525#8dcf81e7d5ffb03d6f7b009e4112344a323e8525"
 dependencies = [
  "axum",
  "data-encoding",
@@ -11357,7 +11357,7 @@ dependencies = [
 [[package]]
 name = "sspi"
 version = "0.23.1"
-source = "git+https://github.com/matv-studio/Seamline?tag=v0.5.9#aba177a5290d81206b27bab7b211dbe26d5a8e8d"
+source = "git+https://github.com/matv-studio/Seamline?rev=8dcf81e7d5ffb03d6f7b009e4112344a323e8525#8dcf81e7d5ffb03d6f7b009e4112344a323e8525"
 dependencies = [
  "async-dnssd",
  "async-recursion",

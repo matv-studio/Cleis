@@ -8,7 +8,7 @@ use crate::ui::*;
 use cleis_core::column::{
     self, ColumnDef, ColumnKind, ColumnScope, NEW_KINDS, Table, add_custom, kind_from,
 };
-use cleis_core::ids::ColumnId;
+use cleis_core::ids::{ColumnId, SpaceId};
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -466,6 +466,7 @@ impl CleisApp {
         if let Err(e) = r {
             s.toast = Some(crate::trf!("Columns not saved: {}", e).into());
         }
+        share_changes(s);
         cx.notify();
     }
 
@@ -578,4 +579,157 @@ impl CleisApp {
             }
         }
     }
+}
+
+// ---------- an organization's columns (D-310) ----------
+
+/// An organization's spaces of the Vault, with the columns their items use or made for them.
+fn org_columns(s: &Session) -> Vec<(SpaceId, std::collections::BTreeSet<ColumnId>)> {
+    s.spaces
+        .iter()
+        .filter(|sp| !sp.for_contacts && !sp.calendar && !sp.library && s.is_org_space(sp.id))
+        .map(|sp| {
+            let used = s
+                .entries
+                .iter()
+                .filter(|e| e.space == sp.id)
+                .flat_map(|e| e.fields.keys().cloned())
+                .collect();
+            (sp.id, used)
+        })
+        .collect()
+}
+
+fn is_custom(c: &ColumnDef) -> bool {
+    c.table == Table::Vault && !c.builtin
+}
+
+/// The same column for everyone: where it stands and whether it shows is each person's.
+fn same_column(a: &ColumnDef, b: &ColumnDef) -> bool {
+    a.name == b.name && a.kind == b.kind && a.scope == b.scope
+}
+
+fn record_of(s: &Session, space: SpaceId) -> cleis_core::contact::SharedLabels {
+    s.shared_labels
+        .iter()
+        .find(|x| x.space == space)
+        .cloned()
+        .unwrap_or_else(|| cleis_core::contact::SharedLabels {
+            space,
+            ..Default::default()
+        })
+}
+
+fn write_record(s: &mut Session, x: cleis_core::contact::SharedLabels) {
+    if s.vault.put_shared_labels(&x).is_ok() {
+        s.shared_labels.retain(|y| y.space != x.space);
+        s.shared_labels.push(x);
+    }
+}
+
+/// D-310: the columns made for an organization's items are the organization's, kept in the
+/// record of each space that uses them: before, the other members had the values without the
+/// column. Those not kept yet are; the others' join this vault's (hidden until chosen), and
+/// take the name and options last given.
+pub fn follow_shared(s: &mut Session) {
+    let spaces = org_columns(s);
+    for (sp, used) in &spaces {
+        if !s.may(*sp, cleis_core::org::Perm::Edit) {
+            continue;
+        }
+        let mut x = record_of(s, *sp);
+        let mut changed = false;
+        for c in s.columns.iter().filter(|c| is_custom(c)) {
+            let here = c.scope == ColumnScope::Space(*sp);
+            if x.has_column(&c.id) || !(used.contains(&c.id) || here) {
+                continue;
+            }
+            if x.knew_column(&c.id) {
+                // Deleted for everyone, then used again.
+                if used.contains(&c.id) {
+                    changed |= x.set_column(c, cleis_core::now());
+                }
+            } else {
+                // The same date from every computer that has it: one record, whoever sends it.
+                changed |= x.set_column(c, 1);
+            }
+        }
+        if changed {
+            write_record(s, x);
+        }
+    }
+    let mut last: std::collections::BTreeMap<ColumnId, (ColumnDef, i64)> = Default::default();
+    for x in &s.shared_labels {
+        if !spaces.iter().any(|(sp, _)| *sp == x.space) {
+            continue;
+        }
+        for (c, at) in x.columns() {
+            if is_custom(&c) && last.get(&c.id).is_none_or(|(_, seen)| at > *seen) {
+                last.insert(c.id.clone(), (c, at));
+            }
+        }
+    }
+    let mut changed = false;
+    for (id, (c, _)) in last {
+        match column::find_mut(&mut s.columns, Table::Vault, &id) {
+            Some(mine) if mine.builtin || same_column(mine, &c) => {}
+            Some(mine) => {
+                (mine.name, mine.kind, mine.scope) = (c.name, c.kind, c.scope);
+                changed = true;
+            }
+            None => {
+                let order = s
+                    .columns
+                    .iter()
+                    .filter(|x| x.table == Table::Vault)
+                    .map(|x| x.order)
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                s.columns.push(ColumnDef {
+                    visible: false,
+                    order,
+                    ..c
+                });
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let cols: Vec<ColumnDef> = s
+            .columns
+            .iter()
+            .filter(|c| c.table == Table::Vault)
+            .cloned()
+            .collect();
+        let _ = s.vault.set_vault_columns(&cols);
+    }
+}
+
+/// The columns were changed here: what the organizations keep of them follows. One deleted
+/// here is deleted for everyone when none of the space's items fills it any more; otherwise it
+/// stays the organization's (and comes back here, hidden).
+pub fn share_changes(s: &mut Session) {
+    let now = cleis_core::now();
+    for (sp, used) in org_columns(s) {
+        if !s.may(sp, cleis_core::org::Perm::Edit) {
+            continue;
+        }
+        let mut x = record_of(s, sp);
+        let mut changed = false;
+        for (kept, _) in x.columns() {
+            match s.columns.iter().find(|c| is_custom(c) && c.id == kept.id) {
+                Some(c) => changed |= x.set_column(c, now),
+                None if !used.contains(&kept.id) => {
+                    x.drop_column(&kept.id, now);
+                    changed = true;
+                }
+                None => {}
+            }
+        }
+        if changed {
+            write_record(s, x);
+        }
+    }
+    follow_shared(s);
 }

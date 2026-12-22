@@ -638,6 +638,58 @@ impl SharedLabels {
         self.set(Self::ENCRYPT_NEW, if on { "1" } else { "" }, at);
     }
 
+    /// D-310: an organization's own columns (their name, kind and options), kept in the record
+    /// of each space whose items use them, under a key no label can have.
+    const COLUMN: &'static str = "\u{1}vault:col:";
+
+    fn column_key(id: &crate::ColumnId) -> String {
+        format!("{}{}", Self::COLUMN, id.0)
+    }
+
+    /// What of a column is the organization's: where it stands and whether it shows is each
+    /// person's.
+    fn column_text(c: &crate::column::ColumnDef) -> String {
+        let mut c = c.clone();
+        (c.visible, c.width, c.order) = (false, None, 0);
+        serde_json::to_string(&c).unwrap_or_default()
+    }
+
+    /// The columns kept here, each with the date of its last change.
+    pub fn columns(&self) -> Vec<(crate::column::ColumnDef, Timestamp)> {
+        self.colors
+            .iter()
+            .filter(|(k, v)| k.starts_with(Self::COLUMN) && !v.is_empty())
+            .filter_map(|(k, v)| {
+                let c: crate::column::ColumnDef = serde_json::from_str(v).ok()?;
+                (Self::column_key(&c.id) == *k)
+                    .then(|| (c, self.stamps.get(k).copied().unwrap_or(0)))
+            })
+            .collect()
+    }
+
+    /// Whether `id` was ever kept here (its column deleted since included).
+    pub fn knew_column(&self, id: &crate::ColumnId) -> bool {
+        self.stamps.contains_key(&Self::column_key(id))
+    }
+
+    pub fn has_column(&self, id: &crate::ColumnId) -> bool {
+        self.color(&Self::column_key(id)).is_some()
+    }
+
+    /// Keeps `c` as it is now; false when it already is.
+    pub fn set_column(&mut self, c: &crate::column::ColumnDef, at: Timestamp) -> bool {
+        let (k, v) = (Self::column_key(&c.id), Self::column_text(c));
+        if self.color(&k) == Some(v.as_str()) {
+            return false;
+        }
+        self.set(&k, &v, at);
+        true
+    }
+
+    pub fn drop_column(&mut self, id: &crate::ColumnId, at: Timestamp) {
+        self.set(&Self::column_key(id), "", at);
+    }
+
     /// The labels that have a colour (the organization's own choices left out).
     pub fn labels(&self) -> impl Iterator<Item = &str> {
         self.colors

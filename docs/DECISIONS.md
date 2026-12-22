@@ -4510,3 +4510,32 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     identifiant (Ctrl+Z d'un événement ou d'une tâche de l'organisation dont l'effacement est
     déjà parti, réponse à un événement retirée puis redonnée). À corriger dans Seamline :
     accepter une ligne changée après son effacement.
+
+- **D-310 (22/12/2026) — Ce qui appartient à l'organisation est tenu par son serveur**
+  (demande : « tout ce qui peut être détenu par Seamline lié au serveur doit l'être » ;
+  Seamline S-18, 0.5.10).
+  - Couleurs des étiquettes et des métiers : dans l'espace commun de l'organisation (celui de
+    son calendrier), que ni l'appli ni le serveur ne laissent supprimer
+    (`contact_labels::common_space`, `gather` : ce qu'une version d'avant écrit encore dans un
+    dossier de contacts y est repris, le choix le plus récent gardé). L'espace est créé par un
+    admin à la première couleur s'il n'existe pas.
+  - Espaces uniques (calendrier, « Uncategorized », admins) : le serveur dit lequel
+    (`State.only`, `org::only_space`) ; créé en même temps ailleurs, le second est refusé et ce
+    qu'il tenait passe au premier (`Vault::fold_space`, `OrgSession::refused_only`). Une
+    organisation d'avant : `claim_spaces` (admin, une fois par session) nomme le plus rempli.
+    Billing n'en est pas : réservé à ses membres, il peut y en avoir deux voulus.
+  - Colonnes du Vault employées par des éléments de l'organisation : dans la fiche de chaque
+    espace qui les emploie (`SharedLabels::columns`, `columns::follow_shared` /
+    `share_changes`) ; avant, les autres membres recevaient la valeur sans la colonne. Elles
+    arrivent masquées ; nom, sorte et portée suivent le dernier changement ; ordre, largeur et
+    affichage restent à chacun. Par espace et non en commun : le nom d'une colonne d'un espace
+    réservé ne sort pas de lui.
+  - Élément effacé puis remis (Ctrl+Z) : dit au serveur (`Changes::again`, table `again` du
+    coffre), qui le reprend.
+  - Trouvé au passage : l'espace des admins était « le premier espace caché », donc parfois un
+    espace de Reelin ; `org::admin_space` ne prend que le bon.
+  - Restent à chacun, voulu : tri, colonnes affichées, favoris, problèmes de Health ignorés,
+    faux doublons, préférences d'interface.
+  - Dossier partagé (sans serveur) : pas d'espace unique ni de `claim_spaces`.
+  - En suspens : serveur d'avant 0.5.10 : tout marche, sans les espaces uniques ni la reprise
+    d'un élément effacé.

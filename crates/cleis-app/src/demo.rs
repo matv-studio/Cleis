@@ -1567,6 +1567,7 @@ pub fn org(s: &mut crate::app::Session) {
         access_secret: None,
         moved_in: None,
         here_since: None,
+        only: Default::default(),
     };
     // The organization's contact folders belong to it too (audit L-13).
     let names = spaces
@@ -1639,6 +1640,9 @@ pub fn org(s: &mut crate::app::Session) {
         super_key: Some(super_kp),
         full: vec![],
         making: Default::default(),
+        refused_only: Default::default(),
+        claimed: Default::default(),
+        admins: Default::default(),
         full_after: None,
         code: None,
         names,
@@ -1783,6 +1787,9 @@ pub fn second_org(s: &mut crate::app::Session) {
         super_key: None,
         full: vec![],
         making: Default::default(),
+        refused_only: Default::default(),
+        claimed: Default::default(),
+        admins: Default::default(),
         full_after: None,
         code: None,
         names,
@@ -4126,6 +4133,7 @@ pub fn billing(s: &mut crate::app::Session) {
         o.names.insert(bill, "Billing".into());
         o.names.insert(admins, "Admins".into());
         o.hidden.insert(admins);
+        o.admins.insert(admins);
         if let Some(st) = o.state.as_mut() {
             for m in st.members.iter_mut() {
                 if m.name.starts_with("Lea") || m.name.starts_with("Ines") {

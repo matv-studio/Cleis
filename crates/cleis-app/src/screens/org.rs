@@ -9624,23 +9624,26 @@ fn space_row(
                         .test_support(),
                     )
                 })
-                .child(
-                    icon_button(
-                        SharedString::from(format!("delspace-{id}")),
-                        t,
-                        "trash",
-                        true,
+                // D-310: what the whole organization shares is in it.
+                .when(!crate::org::is_kept_space(s, id), |d| {
+                    d.child(
+                        icon_button(
+                            SharedString::from(format!("delspace-{id}")),
+                            t,
+                            "trash",
+                            true,
+                        )
+                        .tooltip(tip(tr("Delete")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(o) = org_mut(this) {
+                                o.ui.delete_space = Some(id);
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
                     )
-                    .tooltip(tip(tr("Delete")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(o) = org_mut(this) {
-                            o.ui.delete_space = Some(id);
-                        }
-                        cx.notify();
-                    }))
-                    .test_support(),
-                ),
+                }),
         )
         .test_support()
 }
