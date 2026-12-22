@@ -85,6 +85,8 @@ pub enum ConfirmAction {
     EmptyContactTrash,
     /// A contacts field and its values (`ContactsUi::field_aim`, 10/12/2026).
     DeleteContactField,
+    /// A backup brought back (`Session::backup_to_restore`, D-313).
+    RestoreBackup,
     // Audit U-1: the organization's actions that cannot be undone from this window.
     RemoveMember(cleis_core::MemberId),
     MakeSuper(cleis_core::MemberId),
@@ -394,6 +396,8 @@ pub struct Session {
     pub confirm: Option<Confirm>,
     /// The backup the confirmation is about (mockup 49i).
     pub backup_to_delete: Option<std::path::PathBuf>,
+    /// The backup asked to come back (`ConfirmAction::RestoreBackup`).
+    pub backup_to_restore: Option<std::path::PathBuf>,
     /// D-208: the place whose Cleis data is about to be erased (`main` or a copy's id).
     pub place_to_erase: Option<String>,
     /// D-211: the folder the vault moves to once asked.
@@ -1180,6 +1184,14 @@ pub struct CleisApp {
     /// An e-mail provider chosen in Settings › Server, put in the boxes at the next drawing.
     /// Notification area icon; while it exists, closing the window hides it (D-55).
     pub tray: Option<crate::tray::Tray>,
+    /// Mockup 99: Cleis is about to quit or lock, something waits to be sent.
+    pub parting: Option<crate::screens::leaving::Parting>,
+    /// What waits given up ("Quit anyway").
+    pub let_go: bool,
+    /// Cleis quits (the tests, where it goes on).
+    pub parted: bool,
+    /// Vaults locked with something still to send.
+    pub held: Vec<std::sync::Arc<crate::screens::leaving::Held>>,
     /// Windows: handle of the main window, hidden and shown from the tray.
     pub main_hwnd: Option<u64>,
     /// Demo vault (`--demo`, `--try-autofill`): nothing is registered on the computer.
@@ -1311,6 +1323,10 @@ impl CleisApp {
             no_shortcuts: false,
             opened: vec![],
             tray: None,
+            parting: None,
+            let_go: false,
+            parted: false,
+            held: vec![],
             main_hwnd: crate::tray::hwnd_of(window),
             demo: false,
             start_locked: false,
@@ -1352,6 +1368,7 @@ impl CleisApp {
         // The files opened with the computer's apps (D-157) are erased on quitting too, and
         // those a crash left behind at the next launch.
         cx.on_app_quit(|this, _| {
+            this.last_send();
             crate::host::stop();
             this.erase_opened_copies();
             async {}
@@ -2090,6 +2107,7 @@ impl CleisApp {
             link_contact_menu: false,
             confirm: None,
             backup_to_delete: None,
+            backup_to_restore: None,
             place_to_erase: None,
             vault_move_to: None,
             label_to_delete: None,
@@ -2178,6 +2196,7 @@ impl CleisApp {
         }
         s.refilter();
         window.focus(&s.main_focus.clone(), cx);
+        crate::sync::note_unread(&mut s);
         self.phase = Phase::Main(Box::new(s));
         // Opened by the start key of "Tabs" locking: the tabs chosen locked at once.
         if std::mem::take(&mut self.start_locked) {
@@ -2258,19 +2277,24 @@ impl CleisApp {
         {
             self.sync(true, cx);
         }
+        // Mockup 99, 3: what an organization kept on its server only still has to send.
+        let waiting = self.to_hold();
         if let Phase::Main(_) = self.phase {
             let old = self.show_unlock_taking(window, cx);
             // GitHub / SFTP (audit L-5): the vault lives on in the background until its last
             // changes are sent, then it is dropped and its keys wiped.
-            if remote && let Some(Phase::Main(s)) = old {
+            if (remote || !waiting.is_empty())
+                && let Some(Phase::Main(s)) = old
+            {
                 let s = *s;
-                let path = self.path.clone();
-                cx.background_spawn(async move {
-                    if let Err(e) = crate::sync::remote_sync_detached(s.vault, s.sync, &path) {
+                let (cfg, path) = (s.sync, self.path.clone());
+                let places = move |v: &mut cleis_store::Vault| {
+                    if remote && let Err(e) = crate::sync::remote_sync_detached(v, cfg, &path) {
                         cleis_autofill::log(&crate::trf!("sync on lock: {}", e));
                     }
-                })
-                .detach();
+                };
+                self.held
+                    .push(crate::screens::leaving::hold(s.vault, waiting, places));
             }
         }
     }
@@ -2628,6 +2652,7 @@ impl Render for CleisApp {
             }
             Phase::Main(_) => {
                 let t = self.tokens(cx).clone();
+                let leaving = crate::screens::leaving::dialog(self, &t, window, cx);
                 let gh = crate::screens::github::dialog(self, &t, cx)
                     .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
                     .or_else(|| crate::screens::data_place::dialog(self, &t, cx))
@@ -2662,13 +2687,15 @@ impl Render for CleisApp {
                     )
                     .child(main)
                     .children(gh)
+                    .children(leaving)
                     .children(anchor)
                     .into_any_element();
             }
         };
         let gh = {
             let t = self.tokens(cx).clone();
-            crate::screens::github::dialog(self, &t, cx)
+            crate::screens::leaving::dialog(self, &t, window, cx)
+                .or_else(|| crate::screens::github::dialog(self, &t, cx))
                 .or_else(|| crate::screens::cloud::dialog(self, &t, cx))
                 .or_else(|| crate::screens::data_place::dialog(self, &t, cx))
         };

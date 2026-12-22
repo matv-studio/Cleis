@@ -37,6 +37,7 @@ pub mod nav;
 pub mod oidc;
 pub mod opening;
 pub mod org;
+pub mod org_file;
 pub mod outlook;
 pub mod page_pdf;
 pub mod pdf_text;

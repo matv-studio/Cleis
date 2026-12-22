@@ -71,6 +71,16 @@ impl Rekeyed {
     }
 }
 
+/// A change not sent yet ([`Vault::org_waiting`]); `changed` in milliseconds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub kind: String,
+    pub id: String,
+    pub changed: i64,
+    /// Erased for good.
+    pub erased: bool,
+}
+
 impl Vault {
     /// The organization spaces of `org` held here, with their key generation.
     pub fn org_spaces(&self, org: &str) -> Result<Vec<(SpaceId, u32)>> {
@@ -363,6 +373,27 @@ impl Vault {
             }
         }
         Ok(false)
+    }
+
+    /// What `org`, kept in memory only, has not sent yet (mockup 99): nothing of it is on
+    /// this computer once the vault is closed.
+    pub fn org_waiting(&self, org: &str) -> Result<Vec<Waiting>> {
+        let mut st = self.conn.prepare(
+            "SELECT r.kind, r.id, r.changed, 0 FROM vol.spaces s JOIN vol.records r ON r.space = s.id
+               WHERE s.org = ?1 AND r.changed > r.pushed
+             UNION ALL
+             SELECT p.kind, p.id, p.at, 1 FROM vol.purged p JOIN vol.spaces s ON s.id = p.space
+               WHERE s.org = ?1 AND p.sent = 0",
+        )?;
+        let rows = st.query_map([org], |r| {
+            Ok(Waiting {
+                kind: r.get(0)?,
+                id: r.get(1)?,
+                changed: r.get(2)?,
+                erased: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Erasures in `org`'s spaces not yet sent.

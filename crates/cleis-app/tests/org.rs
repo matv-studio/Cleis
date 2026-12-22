@@ -4163,3 +4163,275 @@ fn space_reencrypted_with_its_files_and_made_offline(cx: &mut TestAppContext) {
         assert!(s.entries.iter().any(|e| e.id == late.id), "sent at last")
     });
 }
+
+/// 22/12/2026 (S-20, D-313): the organization's backup written as it comes from the server and
+/// sent back as it is read, whatever its size; checked before anything is sent; the server
+/// takes its state.
+#[gpui_kit::test]
+fn organization_backup_written_and_sent_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, code) = server(dir.path().join("server"));
+    let (lh, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, lh, &addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let general = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("General".into(), cx))
+        .expect("made");
+    let id = lea.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let mut e = cleis_core::Entry::new(general, "Router");
+        // More than one piece of the backup's file.
+        e.notes = (0..6_000_000u32)
+            .map(|i| char::from(b'a' + (i.wrapping_mul(2_654_435_761) >> 27) as u8 % 26))
+            .collect();
+        s.vault.put_entry(&e).unwrap();
+        s.entries.push(e.clone());
+        e.id
+    });
+    sync(cx, &lea);
+    lea.update(cx, |a, cx| a.org_backup_now(cx));
+    cx.run_until_parked();
+    let file = session(cx, &lea, |s| {
+        let m = &s.org.as_ref().unwrap().m;
+        let list = cleis_app::org::org_backups(&s.vault.path().unwrap(), m);
+        assert_eq!(list.len(), 1, "{:?}", s.toast);
+        assert!(list[0].1 > 4 << 20, "{}", list[0].1);
+        assert!(std::fs::read(&list[0].0).unwrap().starts_with(b"CLEISORG2"));
+        list[0].0.clone()
+    });
+    // A second item, not in the backup.
+    lea.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        let e = cleis_core::Entry::new(general, "Made since");
+        s.vault.put_entry(&e).unwrap();
+        s.entries.push(e);
+    });
+    sync(cx, &lea);
+    // Cut short: nothing is sent.
+    let cut = dir.path().join("cut.cleisorg");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(&cut, &bytes[..bytes.len() - 100]).unwrap();
+    let said = |cx: &mut TestAppContext| session(cx, &lea, |s| s.toast.clone().unwrap_or_default());
+    lea.update(cx, |a, cx| a.org_restore_backup(cut, cx));
+    cx.run_until_parked();
+    assert!(said(cx).contains("cut short"), "{}", said(cx));
+    lea.update(cx, |a, cx| a.org_verify_backup(file.clone(), cx));
+    cx.run_until_parked();
+    assert!(said(cx).contains("Backup readable"), "{}", said(cx));
+    lea.update(cx, |a, cx| a.org_restore_backup(file, cx));
+    cx.run_until_parked();
+    assert_eq!(said(cx), "Organization restored");
+    sync(cx, &lea);
+    // Another computer reads what the server has now.
+    session(cx, &lea, |s| {
+        let e = s.entries.iter().find(|e| e.id == id).expect("there");
+        assert_eq!(e.notes.len(), 6_000_000);
+    });
+}
+
+/// A server that can be stopped and started again at the same address.
+struct Stoppable {
+    dir: PathBuf,
+    addr: String,
+    stop: Option<(
+        tokio::sync::oneshot::Sender<()>,
+        std::thread::JoinHandle<()>,
+    )>,
+}
+
+impl Stoppable {
+    fn start(&mut self) {
+        let app = seamline_server::App::open(&self.dir).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let at = self.addr.clone();
+        let t = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async move {
+                let l = tokio::net::TcpListener::bind(&at).await.unwrap();
+                tx.send(l.local_addr().unwrap().to_string()).unwrap();
+                tokio::select! {
+                    r = seamline_server::serve(app, l, std::future::pending()) => r.unwrap(),
+                    _ = stopped => {}
+                }
+            });
+            rt.shutdown_timeout(std::time::Duration::from_secs(1));
+        });
+        self.addr = rx.recv().unwrap();
+        self.stop = Some((stop, t));
+    }
+    fn stop(&mut self) {
+        let (stop, t) = self.stop.take().unwrap();
+        stop.send(()).unwrap();
+        t.join().unwrap();
+    }
+}
+
+/// Scenario (22/12/2026, mockup 99 B): an organization kept on its server only. Quit with nothing
+/// waiting: at once. With a contact and an item not sent: sent, then Cleis quits by itself. The
+/// server stopped: the question, with what would be lost; Escape stays; a line opens its item;
+/// Try again asks again; the server back, Cleis quits by itself. The lock button asks the same;
+/// Lock anyway gives them up. After inactivity: locked at once, sent once the server answers.
+#[gpui_kit::test]
+fn quitting_sends_what_waits_or_asks(cx: &mut TestAppContext) {
+    use cleis_app::screens::leaving::Leave;
+    let dir = tempfile::tempdir().unwrap();
+    let sdir = dir.path().join("server");
+    let code = seamline_server::App::init(&sdir, "Example Studio", &[]).unwrap();
+    let mut srv = Stoppable {
+        dir: sdir.clone(),
+        addr: "127.0.0.1:0".into(),
+        stop: None,
+    };
+    srv.start();
+    let (h, lea) = open(cx, &dir.path().join("lea.cleis"));
+    cx.run_until_parked();
+    first_launch(cx, h, &srv.addr, &code, Some("Lea Martin"));
+    sync(cx, &lea);
+    let general = lea
+        .update(cx, |a, cx| a.org_new_space_quiet("General".into(), cx))
+        .expect("made");
+    for _ in 0..3 {
+        sync(cx, &lea);
+    }
+    let add = |cx: &mut TestAppContext, name: &str| {
+        lea.update(cx, |a, _| {
+            let s = a.session().unwrap();
+            let e = cleis_core::Entry::new(general, name);
+            s.vault.put_entry(&e).unwrap();
+            s.entries.push(e.clone());
+            s.refilter();
+            e.id
+        })
+    };
+    // Time goes on ten times a second.
+    let pass = |cx: &mut TestAppContext, tenths: u32| {
+        for _ in 0..tenths {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+    };
+    let quit = |cx: &mut TestAppContext| {
+        lea.update(cx, |a, cx| a.leave(Leave::Quit, cx));
+        cx.run_until_parked();
+    };
+    let gone = |cx: &mut TestAppContext| lea.update(cx, |a, _| std::mem::take(&mut a.parted));
+    assert_eq!(lea.read_with(cx, |a, _| a.unsent()), 0);
+    // Locking takes the whole of Cleis.
+    lea.update(cx, |a, cx| a.update_prefs(|p| p.lock_parts = false, cx));
+    quit(cx);
+    assert!(gone(cx), "nothing waits: at once");
+
+    add(cx, "Example Hosting");
+    assert_eq!(lea.read_with(cx, |a, _| a.unsent()), 1);
+    quit(cx);
+    pass(cx, 3);
+    assert!(gone(cx), "sent, then closed by itself");
+    assert!(!window_has(cx, h, "leave-dialog"));
+    assert_eq!(lea.read_with(cx, |a, _| a.unsent()), 0);
+
+    srv.stop();
+    let one = add(cx, "Example Router");
+    add(cx, "Example Printer");
+    quit(cx);
+    pass(cx, 12);
+    assert!(!gone(cx));
+    assert!(window_has(cx, h, "leave-anyway") && window_has(cx, h, "leave-line-1"));
+    lea.read_with(cx, |a, _| {
+        let p = a.parting.as_ref().unwrap();
+        assert!(p.failed && p.count == 2);
+        assert_eq!(p.lines[0].title, "Example Router");
+    });
+    act(cx, h, |w, cx| w.press("escape", cx));
+    assert!(!window_has(cx, h, "leave-dialog"));
+    pass(cx, 20);
+    assert!(!gone(cx) && !window_has(cx, h, "leave-dialog"), "it stays");
+
+    // A line opens what it names.
+    quit(cx);
+    pass(cx, 12);
+    act(cx, h, |w, cx| w.click("leave-line-0", cx));
+    assert_eq!(session(cx, &lea, |s| s.selected), Some(one));
+    assert!(!window_has(cx, h, "leave-dialog"));
+
+    // Tried again in vain, then the server is back.
+    quit(cx);
+    pass(cx, 12);
+    act(cx, h, |w, cx| w.click("leave-again", cx));
+    pass(cx, 12);
+    assert!(window_has(cx, h, "leave-anyway") && !gone(cx));
+    srv.start();
+    act(cx, h, |w, cx| w.click("leave-again", cx));
+    pass(cx, 5);
+    assert!(gone(cx));
+    assert!(!window_has(cx, h, "leave-dialog"));
+
+    // Inactivity: locked at once, what waited sent once the server answers.
+    srv.stop();
+    add(cx, "Made before the lock");
+    act(cx, h, |w, cx| {
+        lea.update(cx, |a, cx| a.lock_by(false, w, cx))
+    });
+    lea.read_with(cx, |a, _| {
+        assert!(matches!(a.phase, Phase::Unlock(_)));
+        assert_eq!(a.unsent(), 1);
+    });
+    // Quit from there: asked, without a word of what the vault holds.
+    quit(cx);
+    let asked = |cx: &mut TestAppContext| {
+        for _ in 0..100 {
+            pass(cx, 1);
+            if window_has(cx, h, "leave-anyway") {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        false
+    };
+    assert!(asked(cx));
+    assert!(!window_has(cx, h, "leave-line-0"));
+    srv.start();
+    act(cx, h, |w, cx| w.click("leave-again", cx));
+    let mut done = false;
+    for _ in 0..200 {
+        pass(cx, 10);
+        done = gone(cx);
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(done, "sent from the locked vault");
+    assert_eq!(lea.read_with(cx, |a, _| a.unsent()), 0);
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input("correct horse battery staple", cx);
+        w.press("enter", cx);
+    });
+    for _ in 0..3 {
+        sync(cx, &lea);
+    }
+    let names = |cx: &mut TestAppContext| {
+        session(cx, &lea, |s| {
+            s.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>()
+        })
+    };
+    assert!(names(cx).contains(&"Made before the lock".to_owned()));
+
+    // The lock button: the same question; given up.
+    srv.stop();
+    add(cx, "Given up");
+    act(cx, h, |w, cx| {
+        lea.update(cx, |a, cx| a.lock_by(true, w, cx))
+    });
+    pass(cx, 12);
+    assert!(window_has(cx, h, "leave-anyway"));
+    lea.read_with(cx, |a, _| assert!(matches!(a.phase, Phase::Main(_))));
+    act(cx, h, |w, cx| w.click("leave-anyway", cx));
+    lea.read_with(cx, |a, _| {
+        assert!(matches!(a.phase, Phase::Unlock(_)));
+        assert_eq!(a.unsent(), 0);
+    });
+}

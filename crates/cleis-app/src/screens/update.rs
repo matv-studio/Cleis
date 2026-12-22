@@ -96,12 +96,17 @@ impl CleisApp {
     }
 
     pub fn install_update(&mut self, cx: &mut Context<Self>) {
+        if self.update.available.is_none() || self.update.installing {
+            return;
+        }
+        self.leave(super::leaving::Leave::Update, cx);
+    }
+
+    /// Once nothing waits for a server (mockup 99): the installer closes Cleis.
+    pub fn install_update_now(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.update.available.clone() else {
             return;
         };
-        if self.update.installing {
-            return;
-        }
         self.update.installing = true;
         cx.notify();
         let demo = self.demo;

@@ -280,29 +280,23 @@ impl CleisApp {
     }
 
     fn org_storage_download(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(conn) = self.org_conn() else {
+        let Some(mut conn) = self.org_conn() else {
             return;
         };
+        conn.client.timeout = std::time::Duration::from_secs(600);
         let dir = dirs_download();
         let rx = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(to))) = rx.await else { return };
             let r = cx
                 .background_spawn(async move {
-                    let res = conn
-                        .client
-                        .send("GET", &format!("/v1/storage/file?name={name}"), None)
-                        .map_err(|e| e.to_string())?;
-                    if res.status != 200 {
-                        return Err(String::from_utf8_lossy(&res.body).into_owned());
-                    }
-                    std::fs::write(&to, &res.body).map_err(|e| e.to_string())
+                    conn.download(&format!("/v1/storage/file?name={name}"), &to)
                 })
                 .await;
             this.update(cx, |app, cx| {
                 if let Some(s) = app.session() {
                     match r {
-                        Ok(()) => s.toast_tone(tr("Backup downloaded"), true),
+                        Ok(_) => s.toast_tone(tr("Backup downloaded"), true),
                         Err(e) => s.toast_tone(crate::trf!("Not downloaded: {}", e), false),
                     }
                 }

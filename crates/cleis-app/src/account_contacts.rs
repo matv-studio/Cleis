@@ -285,7 +285,11 @@ impl CleisApp {
         }
         // D-306: contacts hidden (locked) are not in the list: never a sync then, it would take
         // them for deleted.
-        if m.folders.iter().any(|f| s.hides("contacts", f.space)) {
+        // D-313: nor one that does not open.
+        if m.folders
+            .iter()
+            .any(|f| s.hides("contacts", f.space) || s.vault.has_unread("contact", Some(f.space)))
+        {
             s.mailbox.accounts_busy.remove(id);
             return;
         }

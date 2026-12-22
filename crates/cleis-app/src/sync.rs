@@ -462,6 +462,7 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
     {
         s.editor = None;
     }
+    note_unread(s);
     Ok(())
 }
 
@@ -1159,26 +1160,69 @@ impl CleisApp {
                 .is_none_or(|t| cleis_core::now() - t >= 86_400)
     }
 
-    /// Restores a backup: it is merged into the vault (nothing newer is lost).
+    /// D-313: the vault brought back to a backup, once a backup of what it is now is written
+    /// (nothing is changed when it cannot be).
     pub fn restore_backup(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        self.stack_ready();
+        let vault_path = self.path.clone();
         let Some(s) = self.session() else { return };
-        // Merge from a copy so the backup itself stays as it was.
+        if s.backing_up {
+            s.toast = Some(tr("A backup is being written, try again in a moment").into());
+            cx.notify();
+            return;
+        }
+        let Some(copier) = s.vault.copier() else {
+            return;
+        };
+        s.backing_up = true;
+        let dir = backups_dir(&vault_path);
+        let now = cleis_core::now();
+        let before = dir.join(format!("vault-{}.cleis", stamp(now)));
+        // Read from a copy: the backup itself stays as it was (and may be the oldest kept).
         let tmp = std::env::temp_dir().join(format!(
             "cleis-restore-{}-{}.cleis",
             std::process::id(),
-            cleis_core::now()
+            now
         ));
-        let r = std::fs::copy(&file, &tmp)
-            .map_err(|e| e.to_string())
-            .and_then(|_| s.vault.sync_with(&tmp).map_err(|e| e.to_string()));
-        let _ = std::fs::remove_file(&tmp);
-        match r {
-            Ok(rep) => {
-                let _ = reload(s);
-                s.toast = Some(crate::trf!("{} restored from the backup", rep.received).into());
-            }
-            Err(e) => s.toast = Some(crate::trf!("Not restored: {}", e).into()),
-        }
+        cx.spawn(async move |this, cx| {
+            let copy = tmp.clone();
+            let r = cx
+                .background_spawn(async move {
+                    std::fs::copy(&file, &copy).map_err(|e| e.to_string())?;
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    copier.copy_to(&before).map_err(|e| e.to_string())
+                })
+                .await;
+            this.update(cx, |app, cx| {
+                let ok = r.is_ok();
+                app.backed_up(true, now, r.clone(), cx);
+                let Some(s) = app.session() else { return };
+                if ok {
+                    match brought_back(s, &tmp) {
+                        Ok(n) => s.toast_tone(
+                            crate::i18n::plural(
+                                n,
+                                "Backup restored · {} change",
+                                "Backup restored · {} changes",
+                            ),
+                            true,
+                        ),
+                        Err(e) => s.toast_tone(crate::trf!("Not restored: {}", e), false),
+                    }
+                    // The places and the accounts follow at once.
+                    s.sync.last_attempt = None;
+                } else if let Err(e) = r {
+                    s.toast_tone(
+                        crate::trf!("Not restored, no backup made first: {}", e),
+                        false,
+                    );
+                }
+                cx.notify();
+            })
+            .ok();
+            let _ = std::fs::remove_file(&tmp);
+        })
+        .detach();
         cx.notify();
     }
 
@@ -1234,6 +1278,152 @@ impl CleisApp {
             }
         })
         .detach();
+    }
+}
+
+/// The vault as `file` (a backup's copy) has it. What belongs to the accounts stays theirs: their
+/// own events are left as last read, the copies Cleis wrote there are the ones written again or
+/// taken away, a contact come from them since is read again rather than erased there.
+fn brought_back(s: &mut Session, file: &Path) -> cleis_store::Result<usize> {
+    // An organization's space is never touched by a personal backup.
+    fn personal(s: &Session, sp: cleis_core::SpaceId) -> bool {
+        !s.vault.is_org_space(sp).unwrap_or(true)
+    }
+    let events: Vec<_> = s.vault.events()?;
+    let tasks: Vec<_> = s.vault.tasks()?;
+    let r = s.vault.restore_from(file)?;
+    let mut n = r.changed;
+    for (id, space, then) in &r.pages {
+        // Read from the vault: the Library may not be, and saves each change at once.
+        let now = s.vault.pages()?.into_iter().find(|p| p.0 == *id);
+        let Some((_, at, bytes)) = now else { continue };
+        let back = cleis_core::library::PageDoc::from_bytes(*id, &bytes)
+            .and_then(|mut d| d.back_to(then).map(|()| d));
+        match back {
+            Ok(d) => {
+                s.vault
+                    .put_page(*id, at, cleis_core::now(), &d.to_bytes())?;
+                n += 1;
+            }
+            // Its history back then is no longer kept: it stays as it is.
+            Err(e) => s.client_log.add(
+                crate::client_log::Level::Warning,
+                "Backup",
+                tr("A page kept as it is now"),
+                &format!("page {id} ({space}): {e}"),
+                "",
+            ),
+        }
+    }
+    // The accounts' events, and the copies of mine.
+    let now: std::collections::HashMap<_, _> =
+        s.vault.events()?.into_iter().map(|e| (e.id, e)).collect();
+    for e in &events {
+        if !personal(s, e.space) {
+            continue;
+        }
+        if e.outside.is_some() {
+            if now.get(&e.id) != Some(e) {
+                s.vault.put_event(e)?;
+            }
+            continue;
+        }
+        match now.get(&e.id) {
+            Some(x) if x.copy != e.copy => {
+                let mut x = x.clone();
+                x.copy = e.copy.clone();
+                s.vault.put_event(&x)?;
+            }
+            Some(_) => {}
+            None => crate::outlook::event_copy_gone(s, e),
+        }
+    }
+    let had: std::collections::HashSet<_> = events.iter().map(|e| e.id).collect();
+    for (id, e) in &now {
+        if had.contains(id) || !personal(s, e.space) {
+            continue;
+        }
+        if e.outside.is_some() {
+            // Read again if the account still has it.
+            s.vault.purge_event(*id)?;
+        } else if e.copy.is_some() {
+            let mut x = e.clone();
+            x.copy = None;
+            s.vault.put_event(&x)?;
+        }
+    }
+    let now: std::collections::HashMap<_, _> =
+        s.vault.tasks()?.into_iter().map(|k| (k.id, k)).collect();
+    for k in &tasks {
+        if !personal(s, k.space) {
+            continue;
+        }
+        match now.get(&k.id) {
+            Some(x) if x.outside != k.outside => {
+                let mut x = x.clone();
+                x.outside = k.outside.clone();
+                s.vault.put_task(&x)?;
+            }
+            Some(_) => {}
+            None => crate::outlook::task_copy_gone(s, k),
+        }
+    }
+    let had: std::collections::HashSet<_> = tasks.iter().map(|k| k.id).collect();
+    for (id, k) in &now {
+        if !had.contains(id) && personal(s, k.space) && k.outside.is_some() {
+            let mut x = k.clone();
+            x.outside = None;
+            s.vault.put_task(&x)?;
+        }
+    }
+    // The accounts' contacts gone from here with the backup: their links forgotten, so that
+    // they are read again, never erased in the account.
+    let there: std::collections::HashSet<_> = s
+        .vault
+        .contacts()?
+        .into_iter()
+        .chain(s.vault.trashed_contacts()?)
+        .map(|c| c.id)
+        .collect();
+    for mut m in s.vault.mailboxes()? {
+        if !personal(s, m.space) {
+            continue;
+        }
+        let before = m.folders.iter().map(|f| f.links.len()).sum::<usize>();
+        for f in &mut m.folders {
+            f.links.retain(|id, _| there.contains(id));
+        }
+        if m.folders.iter().map(|f| f.links.len()).sum::<usize>() != before {
+            s.vault.put_mailbox(&m)?;
+        }
+    }
+    // Ctrl+Z has nothing left it could undo.
+    s.forget_records();
+    s.agenda.undo.clear();
+    s.agenda.redo.clear();
+    s.billing.undo.clear();
+    s.billing.redo.clear();
+    s.library.undo.clear();
+    s.library.undo_order.clear();
+    s.library.redo_order.clear();
+    s.library.made_from.clear();
+    s.editor = None;
+    s.contacts_ui.editor = None;
+    reload(s)?;
+    Ok(n)
+}
+
+/// D-313: the records that do not open, each written once in the log (the vault shows the
+/// others).
+pub fn note_unread(s: &mut Session) {
+    for u in s.vault.new_unread() {
+        s.client_log.add(
+            crate::client_log::Level::Error,
+            "Vault",
+            tr("An item cannot be read: left aside, the others are shown"),
+            &format!("{} {} ({}): {}", u.kind, u.id, u.space, u.error),
+            "",
+        );
     }
 }
 
@@ -1526,16 +1716,16 @@ async fn remote_round(
 /// merge, send back when this vault had something new; then the copy places (mockup 49f); the
 /// vault is dropped at the end.
 pub fn remote_sync_detached(
-    mut vault: cleis_store::Vault,
+    vault: &mut cleis_store::Vault,
     mut cfg: SyncConfig,
     vault_path: &Path,
 ) -> Result<(), String> {
     match (cfg.remote.clone(), cfg.place.clone()) {
         (Some(remote), _) => {
-            let secret = cfg.secret(&vault);
+            let secret = cfg.secret(vault);
             let left = cfg.kept.left();
             let (kept, version) = blocking_round(
-                &mut vault,
+                vault,
                 &remote,
                 &secret,
                 &remote_cache(vault_path),
@@ -1547,7 +1737,7 @@ pub fn remote_sync_detached(
         }
         (None, Some(place)) => {
             let left = cfg.kept.left();
-            let (_, kept) = folder_round(&mut vault, &place, &left)?;
+            let (_, kept) = folder_round(vault, &place, &left)?;
             cfg.kept = Kept::from_left(kept);
         }
         (None, None) => return Ok(()),
@@ -1558,9 +1748,9 @@ pub fn remote_sync_detached(
         let c = cfg.copies[i].clone();
         let r = match &c.remote {
             Some(remote) => {
-                let secret = cfg.copy_secret(&vault, &c.id);
+                let secret = cfg.copy_secret(vault, &c.id);
                 blocking_round(
-                    &mut vault,
+                    vault,
                     remote,
                     &secret,
                     &copy_cache(vault_path, &c.id),
@@ -1568,7 +1758,7 @@ pub fn remote_sync_detached(
                     c.version.clone(),
                 )
             }
-            None => folder_round(&mut vault, &c.place, &c.kept.left()).map(|(_, k)| (k, None)),
+            None => folder_round(vault, &c.place, &c.kept.left()).map(|(_, k)| (k, None)),
         };
         let c = &mut cfg.copies[i];
         match r {

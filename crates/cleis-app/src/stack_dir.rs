@@ -790,7 +790,8 @@ impl CleisApp {
             self.load_library();
         }
         let Some(s) = self.session() else { return };
-        if !s.library.loaded {
+        // D-313: nor with a page that does not open.
+        if !s.library.loaded || s.vault.has_unread("page", None) {
             return;
         }
         // D-296: a page's Markdown changed outside Cleis, merged into the page (every 3 s).

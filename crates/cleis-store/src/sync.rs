@@ -25,6 +25,15 @@ pub struct SyncReport {
     pub more: bool,
 }
 
+/// What [`Vault::restore_from`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    /// Rows changed, erased or brought back.
+    pub changed: usize,
+    /// The pages changed since the backup, as it holds them (opened).
+    pub pages: Vec<(cleis_core::PageId, SpaceId, Vec<u8>)>,
+}
+
 /// What a round reads of the Library's files at most (22/12/2026: they were all read in
 /// memory at every sync).
 const FILES_PART: usize = 32 << 20;
@@ -612,14 +621,186 @@ impl Vault {
         Ok(())
     }
 
-    fn merge_from(&mut self, snapshot: &Path, left: &[String]) -> Result<SyncReport> {
-        {
-            let o = crate::LockedVault::open(snapshot)?;
-            let theirs = meta_get(&o.conn, "account_public")?;
-            if theirs.is_none() || theirs != meta_get(&self.conn, "account_public")? {
-                return Err(StoreError::OtherVault);
+    /// D-313: the vault brought back to a backup (`file`: a copy of it, which may be
+    /// changed). What was changed since takes the backup's state, what was erased comes back,
+    /// what was made goes; every change is dated now, so that the places and the other
+    /// computers follow. Left as they are: the organizations' spaces, the settings (but the
+    /// columns), the computers of the vault, the accounts' contacts links. The pages that are
+    /// on both sides are given, as the backup holds them: a page is brought back by a change
+    /// of its own (its edits merge, they are never replaced).
+    pub fn restore_from(&mut self, file: &Path) -> Result<Restored> {
+        self.same_vault(file)?;
+        let c = &self.conn;
+        c.execute("ATTACH DATABASE ?1 AS o", [file.to_string_lossy().as_ref()])?;
+        type Rows = Vec<(String, String, Vec<u8>)>;
+        let r = (|| -> Result<(usize, Vec<String>, Rows)> {
+            let tx = c.unchecked_transaction()?;
+            let now = crate::now_ms();
+            // What stays as it is, and what the backup holds of this vault's own.
+            c.execute_batch(
+                "DROP TABLE IF EXISTS temp.held;
+                 CREATE TEMP TABLE held (kind TEXT NOT NULL, id TEXT NOT NULL,
+                   PRIMARY KEY (kind, id));
+                 INSERT INTO temp.held SELECT kind, id FROM o.records
+                   WHERE space IN (SELECT id FROM o.spaces WHERE org IS NULL);",
+            )?;
+            const STAY: &str = "('device', 'mbox', 'mirror')";
+            const OWN: &str = "(SELECT id FROM main.spaces WHERE org IS NULL)";
+            let mut n = c.execute(
+                "INSERT INTO main.spaces(id, wrapped_key, sealed, rev, changed)
+                   SELECT id, wrapped_key, sealed, rev, ?1 FROM o.spaces WHERE org IS NULL
+                   ON CONFLICT(id) DO UPDATE SET wrapped_key = excluded.wrapped_key,
+                     sealed = excluded.sealed, rev = main.spaces.rev + 1,
+                     changed = max(excluded.changed, main.spaces.changed + 1)
+                   WHERE main.spaces.org IS NULL AND main.spaces.sealed != excluded.sealed",
+                [now],
+            )?;
+            c.execute(
+                "UPDATE main.spaces SET changed = max(changed, 1 + (SELECT p.at FROM main.purged p
+                     WHERE p.kind = 'space' AND p.id = spaces.id))
+                   WHERE org IS NULL AND id IN (SELECT id FROM main.purged WHERE kind = 'space')",
+                [],
+            )?;
+            c.execute(
+                "DELETE FROM main.purged WHERE kind = 'space'
+                   AND id IN (SELECT id FROM main.spaces WHERE org IS NULL)",
+                [],
+            )?;
+            // Made since.
+            let pieces: Vec<String> = c
+                .prepare(&format!(
+                    "SELECT id FROM main.records m WHERE kind = 'blob' AND space IN {OWN}
+                       AND NOT EXISTS (SELECT 1 FROM temp.held h
+                         WHERE h.kind = m.kind AND h.id = m.id)"
+                ))?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            c.execute(
+                &format!(
+                    "INSERT INTO main.purged(kind, id, at, space, sent)
+                       SELECT kind, id, max(?1, changed), space, 1 FROM main.records m
+                       WHERE space IN {OWN} AND kind NOT IN {STAY}
+                         AND NOT EXISTS (SELECT 1 FROM temp.held h
+                           WHERE h.kind = m.kind AND h.id = m.id)
+                       ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at,
+                         space = excluded.space, sent = 1"
+                ),
+                [now],
+            )?;
+            n += c.execute(
+                &format!(
+                    "DELETE FROM main.records WHERE space IN {OWN} AND kind NOT IN {STAY}
+                       AND NOT EXISTS (SELECT 1 FROM temp.held h
+                         WHERE h.kind = records.kind AND h.id = records.id)"
+                ),
+                [],
+            )?;
+            // The pages of both sides that differ.
+            let pages: Rows = c
+                .prepare(&format!(
+                    "SELECT t.id, t.space, t.sealed FROM o.records t
+                       JOIN main.records m USING (kind, id)
+                       WHERE t.kind = 'page' AND m.space IN {OWN} AND t.sealed != m.sealed"
+                ))?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            // Changed or erased since. A piece is told by its date (its bytes may be in the
+            // Stack folder).
+            n += c.execute(
+                &format!(
+                    "INSERT INTO main.records(kind, id, space, sealed, rev, updated, deleted, changed)
+                       SELECT t.kind, t.id, t.space, t.sealed, t.rev, t.updated, t.deleted,
+                         max(?1, 1 + coalesce(p.at, 0))
+                       FROM o.records t JOIN temp.held h USING (kind, id)
+                         LEFT JOIN main.purged p USING (kind, id)
+                       WHERE t.kind NOT IN {STAY}
+                       ON CONFLICT(kind, id) DO UPDATE SET
+                         space = excluded.space,
+                         sealed = CASE WHEN records.kind = 'page' THEN records.sealed
+                                       ELSE excluded.sealed END,
+                         rev = records.rev + 1, updated = excluded.updated,
+                         deleted = excluded.deleted,
+                         changed = max(excluded.changed, records.changed + 1)
+                       WHERE records.space IN {OWN}
+                         AND (records.deleted IS NOT excluded.deleted
+                           OR (records.kind != 'page' AND records.space != excluded.space)
+                           OR (records.kind NOT IN ('page', 'blob')
+                               AND records.sealed != excluded.sealed)
+                           OR (records.kind = 'blob' AND length(excluded.sealed) > 0 AND records.sealed != excluded.sealed
+                               AND records.changed !=
+                               (SELECT x.changed FROM o.records x
+                                  WHERE x.kind = 'blob' AND x.id = records.id)))"
+                ),
+                [now],
+            )?;
+            c.execute(
+                "DELETE FROM main.purged WHERE EXISTS (SELECT 1 FROM main.records r
+                   WHERE r.kind = purged.kind AND r.id = purged.id)",
+                [],
+            )?;
+            c.execute(&format!("DELETE FROM main.merges WHERE space IN {OWN}"), [])?;
+            // The spaces made since, now empty.
+            c.execute(
+                "INSERT INTO main.purged(kind, id, at)
+                   SELECT 'space', id, max(?1, changed) FROM main.spaces
+                   WHERE org IS NULL AND id != ?2
+                     AND id NOT IN (SELECT id FROM o.spaces)
+                     AND NOT EXISTS (SELECT 1 FROM main.records r WHERE r.space = spaces.id)
+                   ON CONFLICT(kind, id) DO UPDATE SET at = excluded.at",
+                params![now, self.home.to_string()],
+            )?;
+            c.execute(
+                "DELETE FROM main.spaces WHERE org IS NULL
+                   AND id IN (SELECT id FROM main.purged WHERE kind = 'space')
+                   AND NOT EXISTS (SELECT 1 FROM main.records r WHERE r.space = spaces.id)",
+                [],
+            )?;
+            n += c.execute(
+                "INSERT INTO main.settings(key, sealed, changed)
+                   SELECT key, sealed, ?1 FROM o.settings
+                     WHERE key IN ('vault_columns', 'contact_columns')
+                   ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed,
+                     changed = max(excluded.changed, settings.changed + 1)
+                   WHERE settings.sealed != excluded.sealed",
+                [now],
+            )?;
+            c.execute_batch("DROP TABLE temp.held")?;
+            tx.commit()?;
+            Ok((n, pieces, pages))
+        })();
+        c.execute("DETACH DATABASE o", [])?;
+        let (changed, pieces, rows) = r?;
+        self.reload_space_keys()?;
+        for id in pieces {
+            self.remove_piece(&id);
+        }
+        self.externalize_blobs()?;
+        let mut pages = vec![];
+        for (id, space, sealed) in rows {
+            let (Ok(pid), Ok(sid)) = (id.parse(), space.parse()) else {
+                continue;
+            };
+            let sid = SpaceId(sid);
+            let Ok(key) = self.key(sid) else { continue };
+            if let Ok(doc) = seamline_crypto::open(key, &crate::aad("page", &id, &sid), &sealed) {
+                pages.push((cleis_core::PageId(pid), sid, doc));
             }
         }
+        Ok(Restored { changed, pages })
+    }
+
+    /// Another person's vault is refused (nothing of it opens here).
+    fn same_vault(&self, file: &Path) -> Result<()> {
+        let o = crate::LockedVault::open(file)?;
+        let theirs = meta_get(&o.conn, "account_public")?;
+        if theirs.is_none() || theirs != meta_get(&self.conn, "account_public")? {
+            return Err(StoreError::OtherVault);
+        }
+        Ok(())
+    }
+
+    fn merge_from(&mut self, snapshot: &Path, left: &[String]) -> Result<SyncReport> {
+        self.same_vault(snapshot)?;
         let c = &self.conn;
         c.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS left_out (kind TEXT PRIMARY KEY);
@@ -655,7 +836,8 @@ impl Vault {
                         AND t.kind NOT IN (SELECT kind FROM temp.left_out))
                  + (SELECT count(*) FROM o.spaces t LEFT JOIN main.spaces m USING (id)
                       WHERE t.org IS NULL AND (m.id IS NULL OR t.changed > m.changed)
-                        AND t.id NOT IN (SELECT id FROM main.purged WHERE kind = 'space'))
+                        AND NOT EXISTS (SELECT 1 FROM main.purged p
+                          WHERE p.kind = 'space' AND p.id = t.id AND p.at >= t.changed))
                  + (SELECT count(*) FROM o.settings t LEFT JOIN main.settings m USING (key)
                       WHERE m.key IS NULL OR t.changed > m.changed)
                  + (SELECT count(*) FROM o.records t JOIN main.records m USING (kind, id)
@@ -667,7 +849,10 @@ impl Vault {
             c.execute_batch(
                 "INSERT INTO main.spaces(id, wrapped_key, sealed, rev, changed)
                    SELECT id, wrapped_key, sealed, rev, changed FROM o.spaces t WHERE t.org IS NULL
-                     AND t.id NOT IN (SELECT id FROM main.purged WHERE kind = 'space')
+                     AND (NOT EXISTS (SELECT 1 FROM main.purged p
+                            WHERE p.kind = 'space' AND p.id = t.id AND p.at >= t.changed)
+                          -- Something written in it elsewhere since: kept with its space.
+                          OR EXISTS (SELECT 1 FROM o.records r WHERE r.space = t.id))
                    ON CONFLICT(id) DO UPDATE SET wrapped_key = excluded.wrapped_key,
                      sealed = excluded.sealed, rev = excluded.rev, changed = excluded.changed
                    WHERE excluded.changed > main.spaces.changed AND main.spaces.org IS NULL;
@@ -699,7 +884,8 @@ impl Vault {
                    SELECT 1 FROM main.purged p WHERE p.kind = records.kind AND p.id = records.id
                      AND p.at >= records.changed);
                  DELETE FROM main.spaces WHERE org IS NULL
-                   AND id IN (SELECT id FROM main.purged WHERE kind = 'space')
+                   AND EXISTS (SELECT 1 FROM main.purged p
+                     WHERE p.kind = 'space' AND p.id = spaces.id AND p.at >= spaces.changed)
                    AND NOT EXISTS (SELECT 1 FROM main.records r WHERE r.space = spaces.id);
                  INSERT INTO main.settings(key, sealed, changed)
                    SELECT key, sealed, changed FROM o.settings WHERE true
@@ -1149,5 +1335,219 @@ mod folder_tests {
         a.sync_with(&place).unwrap();
         assert!(a.spaces().unwrap().iter().all(|s| s.id != bank));
         assert_eq!(a.entries().unwrap()[0].space, home);
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use crate::{LockedVault, Vault};
+    use cleis_core::Entry;
+    use seamline_crypto::KdfParams;
+
+    const PW: &str = "correct horse battery";
+
+    /// D-313: a backup brought back: changed since, erased since, made since; the sync place
+    /// and another computer follow; the settings, the computers and the pages' documents stay.
+    #[test]
+    fn a_backup_brought_back() {
+        let d = tempfile::tempdir().unwrap();
+        let place = d.path().join("place.cleis");
+        let kdf = KdfParams::insecure_for_tests;
+        let mut a = Vault::create(&d.path().join("a.cleis"), PW, kdf()).unwrap();
+        let home = a.home_space();
+        let one = |t: &str| {
+            let mut e = Entry::new(home, t);
+            e.updated = 10;
+            e
+        };
+        let (mut kept, erased, trashed) = (one("Kept"), one("Erased"), one("Trashed"));
+        for e in [&kept, &erased, &trashed] {
+            a.put_entry(e).unwrap();
+        }
+        let (page, page2) = (cleis_core::PageId::new(), cleis_core::PageId::new());
+        a.put_page(page, home, 1, b"doc 1").unwrap();
+        a.put_page(page2, home, 1, b"same").unwrap();
+        let file = cleis_core::PageId::new();
+        let key = a.blob_key(home).unwrap();
+        let piece = |n: u32, t: &[u8]| key.seal(file, n, t).unwrap();
+        a.put_sealed_blob(home, file, 0, &piece(0, b"before"))
+            .unwrap();
+        a.sync_with(&place).unwrap();
+        let b_path = d.path().join("b.cleis");
+        std::fs::copy(&place, &b_path).unwrap();
+        let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
+        let backup = d.path().join("backup.cleis");
+        a.copy_to(&backup).unwrap();
+
+        // Since: one changed, one erased, one in the trash, one made, a page and a file
+        // changed, a folder of its own made.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        kept.name = "Changed".into();
+        a.put_entry(&kept).unwrap();
+        a.delete_entry(erased.id).unwrap();
+        a.purge_entry(erased.id).unwrap();
+        a.delete_entry(trashed.id).unwrap();
+        a.put_entry(&one("Made since")).unwrap();
+        a.put_page(page, home, 2, b"doc 2").unwrap();
+        a.put_sealed_blob(home, file, 0, &piece(0, b"after"))
+            .unwrap();
+        a.put_sealed_blob(home, file, 1, &piece(1, b"more"))
+            .unwrap();
+        let mut p = a.preferences().unwrap();
+        p.lock_after_mins = Some(77);
+        a.set_preferences(&mut p).unwrap();
+        a.sync_with(&place).unwrap();
+        b.sync_with(&place).unwrap();
+        assert_eq!(b.entries().unwrap().len(), 2, "B has what was done since");
+
+        let before = d.path().join("before.cleis");
+        a.copy_to(&before).unwrap();
+        let tmp = d.path().join("tmp.cleis");
+        std::fs::copy(&backup, &tmp).unwrap();
+        let r = a.restore_from(&tmp).unwrap();
+        assert_eq!(r.pages, vec![(page, home, b"doc 1".to_vec())]);
+        assert!(r.changed >= 5, "{r:?}");
+        let names = |v: &Vault| {
+            let mut n: Vec<String> = v
+                .entries()
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name.clone())
+                .collect();
+            n.sort();
+            n
+        };
+        let as_was = ["Erased", "Kept", "Trashed"];
+        assert_eq!(names(&a), as_was);
+        assert!(a.trashed_entries().unwrap().is_empty());
+        assert_eq!(a.preferences().unwrap().lock_after_mins, Some(77));
+        let blob = |v: &Vault, n| v.sealed_blob(file, n).unwrap().map(|x| x.1);
+        assert_eq!(key.open(file, 0, &blob(&a, 0).unwrap()).unwrap(), b"before");
+        assert!(blob(&a, 1).is_none());
+
+        // The place, then the other computer.
+        a.sync_with(&place).unwrap();
+        b.sync_with(&place).unwrap();
+        assert_eq!(names(&b), as_was);
+        assert_eq!(key.open(file, 0, &blob(&b, 0).unwrap()).unwrap(), b"before");
+        assert!(blob(&b, 1).is_none());
+        a.sync_with(&place).unwrap();
+        assert_eq!(names(&a), as_was);
+
+        // The backup made just before gives everything back.
+        std::fs::copy(&before, &tmp).unwrap();
+        a.restore_from(&tmp).unwrap();
+        a.sync_with(&place).unwrap();
+        b.sync_with(&place).unwrap();
+        for v in [&a, &b] {
+            assert_eq!(names(v), ["Changed", "Made since"]);
+            assert_eq!(v.trashed_entries().unwrap().len(), 1);
+        }
+        // Brought back twice: nothing more to do.
+        std::fs::copy(&before, &tmp).unwrap();
+        let r = a.restore_from(&tmp).unwrap();
+        assert_eq!(r.changed, 0, "{r:?}");
+    }
+
+    /// D-313: a space erased since comes back with what it held, here and elsewhere.
+    #[test]
+    fn a_space_brought_back() {
+        use crate::{EncryptionMode, SpaceKind};
+        let d = tempfile::tempdir().unwrap();
+        let place = d.path().join("place.cleis");
+        let mut a = Vault::create(
+            &d.path().join("a.cleis"),
+            PW,
+            KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        let sp = a
+            .create_space(
+                "Travel",
+                SpaceKind::Personal,
+                EncryptionMode::EndToEnd,
+                false,
+            )
+            .unwrap();
+        let had = a.spaces().unwrap().len();
+        a.put_entry(&Entry::new(sp, "Ticket")).unwrap();
+        a.sync_with(&place).unwrap();
+        let b_path = d.path().join("b.cleis");
+        std::fs::copy(&place, &b_path).unwrap();
+        let mut b = LockedVault::open(&b_path).unwrap().unlock(PW).unwrap();
+        let backup = d.path().join("backup.cleis");
+        a.copy_to(&backup).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        a.delete_space(sp, a.home_space()).unwrap();
+        a.sync_with(&place).unwrap();
+        b.sync_with(&place).unwrap();
+        assert_eq!(b.spaces().unwrap().len(), had - 1);
+        a.restore_from(&backup).unwrap();
+        assert_eq!(a.entries().unwrap()[0].space, sp);
+        a.sync_with(&place).unwrap();
+        b.sync_with(&place).unwrap();
+        a.sync_with(&place).unwrap();
+        for v in [&a, &b] {
+            assert_eq!(v.spaces().unwrap().len(), had);
+            assert_eq!(v.entries().unwrap()[0].space, sp);
+        }
+    }
+
+    /// Another person's backup changes nothing.
+    #[test]
+    fn a_backup_of_another_vault_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let mk = |n: &str| {
+            Vault::create(&d.path().join(n), PW, KdfParams::insecure_for_tests()).unwrap()
+        };
+        let mut a = mk("a.cleis");
+        let b = mk("b.cleis");
+        let f = d.path().join("f.cleis");
+        b.copy_to(&f).unwrap();
+        assert!(matches!(
+            a.restore_from(&f),
+            Err(crate::StoreError::OtherVault)
+        ));
+    }
+
+    /// D-313: a damaged record is left aside and told once; the others are read.
+    #[test]
+    fn a_damaged_record_hides_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        let a = Vault::create(
+            &d.path().join("a.cleis"),
+            PW,
+            KdfParams::insecure_for_tests(),
+        )
+        .unwrap();
+        let home = a.home_space();
+        let (x, y) = (Entry::new(home, "Good"), Entry::new(home, "Damaged"));
+        a.put_entry(&x).unwrap();
+        a.put_entry(&y).unwrap();
+        let page = cleis_core::PageId::new();
+        a.put_page(page, home, 1, b"doc").unwrap();
+        a.conn
+            .execute(
+                "UPDATE main.records SET sealed = x'00112233' WHERE id IN (?1, ?2)",
+                [y.id.to_string(), page.to_string()],
+            )
+            .unwrap();
+        assert_eq!(a.entries().unwrap().len(), 1);
+        assert!(a.pages().unwrap().is_empty());
+        let mut told = a.new_unread();
+        told.sort_by(|a, b| a.kind.cmp(&b.kind));
+        assert_eq!(
+            told.iter()
+                .map(|u| (u.kind.as_str(), u.id.clone()))
+                .collect::<Vec<_>>(),
+            [("entry", y.id.to_string()), ("page", page.to_string())]
+        );
+        a.entries().unwrap();
+        assert!(a.new_unread().is_empty(), "told once");
+        assert!(a.has_unread("entry", Some(home)) && !a.has_unread("contact", None));
+        // Written again: read like the others.
+        a.put_entry(&y).unwrap();
+        assert_eq!(a.entries().unwrap().len(), 2);
+        assert!(!a.has_unread("entry", None));
     }
 }

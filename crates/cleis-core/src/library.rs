@@ -1749,6 +1749,17 @@ impl PageDoc {
         Ok((after != before, after != theirs.oplog_vv()))
     }
 
+    /// D-313: the page brought back to what a backup of it holds, as a new change on top of the
+    /// others (another computer merges it as any edit).
+    pub fn back_to(&mut self, backup: &[u8]) -> R<()> {
+        let then = history_doc();
+        then.import(backup)?;
+        self.merge(backup)?;
+        self.doc.revert_to(&then.oplog_frontiers())?;
+        self.doc.commit();
+        Ok(())
+    }
+
     /// D-173: the history older than `keep_secs` (seconds before `now`) dropped, once at least
     /// `min_old` changes are that old: the page as it is stays whole, its versions start there.
     /// Whether the page changed.
@@ -2831,6 +2842,20 @@ mod tests {
         assert!(a.comments().iter().any(|x| x.resolved));
         a.delete_comment(&c.id).unwrap();
         assert_eq!(a.comments().len(), 1);
+    }
+
+    #[test]
+    fn brought_back_to_a_backup() {
+        let mut p = PageDoc::new(PageId::new(), NodeKind::Page, "Plan", None);
+        p.set_title("Before").unwrap();
+        let backup = p.to_bytes();
+        let mut other = PageDoc::from_bytes(p.id, &backup).unwrap();
+        p.set_title("After").unwrap();
+        other.merge(&p.to_bytes()).unwrap();
+        p.back_to(&backup).unwrap();
+        assert_eq!(p.meta_info().title, "Before");
+        other.merge(&p.to_bytes()).unwrap();
+        assert_eq!(other.meta_info().title, "Before");
     }
 
     #[test]

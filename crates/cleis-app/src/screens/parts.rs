@@ -133,6 +133,9 @@ impl CleisApp {
         });
         if parts {
             self.lock_parts(cx);
+        } else if button {
+            // Mockup 99d: what waits for a server is sent first.
+            self.leave(super::leaving::Leave::Lock(window.window_handle()), cx);
         } else {
             self.lock(window, cx);
         }

@@ -359,6 +359,9 @@ for theme in ${THEMES:-dark}; do
   shot "cal-transfer-$theme" --demo --unlocked --tab calendar --menu transfer --theme $theme
   # Mockup 86: a sync's message framed green, its error red.
   shot "toast-synced-$theme" --demo --unlocked --tab calendar --menu toast-synced --theme $theme
+  shot "leave-$theme" --demo --unlocked --tab contacts --menu leave --theme $theme
+  shot "leave-sending-$theme" --demo --unlocked --tab contacts --menu leave-sending --theme $theme
+  shot "leave-lock-$theme" --demo --unlocked --tab contacts --menu leave-lock --theme $theme
   shot "toast-failed-$theme" --demo --unlocked --tab calendar --menu toast-failed --theme $theme
   # Mockup 85a: Add a phone, its code; a phone asking with its words.
   shot "add-phone-$theme" --demo --unlocked --tab settings --page devices --menu add-phone --theme $theme

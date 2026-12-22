@@ -79,9 +79,10 @@ mod sync;
 mod unlock;
 
 pub use adopt::Imported;
-pub use org::{Rekeyed, open_space_info, seal_space_info};
+pub use org::{Rekeyed, Waiting, open_space_info, seal_space_info};
 pub use sync::{
-    Copier, FilesPlan, LeftOut, Listed, SyncReport, piece_name, pieces_listed, quick_check,
+    Copier, FilesPlan, LeftOut, Listed, Restored, SyncReport, piece_name, pieces_listed,
+    quick_check,
 };
 pub use unlock::{format_recovery, parse_recovery};
 
@@ -162,6 +163,19 @@ pub struct Vault {
     blob_dir: Option<std::path::PathBuf>,
     /// S-13: organizations kept in memory only (their keys, as `org` of their spaces).
     volatile: std::collections::BTreeSet<String>,
+    /// 22/12/2026 (D-313): the records that do not open, by kind and id.
+    unread: std::cell::RefCell<BTreeMap<(String, String), Unread>>,
+}
+
+/// A record left aside because it does not open or read (its bytes damaged, a key that is not
+/// its own): the others are shown, it stays in the file as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub kind: String,
+    pub id: String,
+    pub space: SpaceId,
+    pub error: String,
+    told: bool,
 }
 
 fn configure(conn: &Connection) -> Result<()> {
@@ -469,6 +483,7 @@ impl Vault {
             home: SpaceId::new(),
             blob_dir: None,
             volatile: Default::default(),
+            unread: Default::default(),
         };
         v.seal_account(password, &salt, kdf)?;
         let home = v.create_space(
@@ -658,8 +673,12 @@ impl Vault {
             let (id, sealed) = row?;
             let sid = SpaceId(id.parse().map_err(|_| StoreError::Corrupt("space id"))?);
             let Ok(key) = self.key(sid) else { continue }; // not shared with this account
-            let plain = open(key, &aad("space", &id, &sid), &sealed)?;
-            out.push(serde_json::from_slice(&plain)?);
+            let one = open(key, &aad("space", &id, &sid), &sealed)
+                .map_err(StoreError::from)
+                .and_then(|plain| Ok(serde_json::from_slice(&plain)?));
+            if let Some(v) = self.read_or_note("space", &id, sid, one) {
+                out.push(v);
+            }
         }
         Ok(out)
     }
@@ -757,10 +776,71 @@ impl Vault {
                     .map_err(|_| StoreError::Corrupt("record space"))?,
             );
             let Ok(key) = self.key(sid) else { continue }; // space not shared with us
-            let plain = Zeroizing::new(open(key, &aad(kind, &id, &sid), &sealed)?);
-            out.push(serde_json::from_slice(&plain)?);
+            // D-313: one damaged record no longer hides all the others.
+            let one = open(key, &aad(kind, &id, &sid), &sealed)
+                .map_err(StoreError::from)
+                .map(Zeroizing::new)
+                .and_then(|plain| Ok(serde_json::from_slice(&plain)?));
+            if let Some(v) = self.read_or_note(kind, &id, sid, one) {
+                out.push(v);
+            }
         }
         Ok(out)
+    }
+
+    /// What was read, or the record noted as one that does not open.
+    fn read_or_note<T>(&self, kind: &str, id: &str, space: SpaceId, r: Result<T>) -> Option<T> {
+        let mut unread = self.unread.borrow_mut();
+        let key = (kind.to_owned(), id.to_owned());
+        match r {
+            Ok(v) => {
+                // A good copy came back since (a sync, a restored backup).
+                if !unread.is_empty() {
+                    unread.remove(&key);
+                }
+                Some(v)
+            }
+            Err(e) => {
+                unread.entry(key).or_insert_with(|| Unread {
+                    kind: kind.to_owned(),
+                    id: id.to_owned(),
+                    space,
+                    error: e.to_string(),
+                    told: false,
+                });
+                None
+            }
+        }
+    }
+
+    /// The records that do not open, each given once (the app writes it in its log).
+    pub fn new_unread(&self) -> Vec<Unread> {
+        self.unread
+            .borrow_mut()
+            .values_mut()
+            .filter(|u| !u.told)
+            .map(|u| {
+                u.told = true;
+                u.clone()
+            })
+            .collect()
+    }
+
+    /// Whether a record of `kind` does not open (in `space` when given): what follows a list
+    /// (a mailbox, a folder) must not take it for erased.
+    pub fn has_unread(&self, kind: &str, space: Option<SpaceId>) -> bool {
+        self.unread
+            .borrow()
+            .values()
+            .any(|u| u.kind == kind && space.is_none_or(|s| s == u.space) && self.still_there(u))
+    }
+
+    /// Still in the vault (one erased since is no longer unread).
+    fn still_there(&self, u: &Unread) -> bool {
+        self.conn
+            .prepare("SELECT 1 FROM records WHERE kind = ?1 AND id = ?2")
+            .and_then(|mut st| st.exists([&u.kind, &u.id]))
+            .unwrap_or(true)
     }
 
     fn soft_delete(&self, kind: &str, id: &str, at: i64) -> Result<bool> {
@@ -1007,8 +1087,10 @@ impl Vault {
             };
             let sid = SpaceId(sid);
             let Ok(key) = self.key(sid) else { continue };
-            let plain = open(key, &aad(kind, &id, &sid), &sealed)?;
-            out.push((cleis_core::PageId(pid), sid, plain));
+            let one = open(key, &aad(kind, &id, &sid), &sealed).map_err(StoreError::from);
+            if let Some(plain) = self.read_or_note(kind, &id, sid, one) {
+                out.push((cleis_core::PageId(pid), sid, plain));
+            }
         }
         Ok(out)
     }
@@ -1483,6 +1565,7 @@ impl LockedVault {
             home,
             blob_dir: None,
             volatile: Default::default(),
+            unread: Default::default(),
         })
     }
 }
@@ -1867,7 +1950,8 @@ mod tests {
             .unwrap()
             .unlock("correct horse battery")
             .unwrap();
-        assert!(matches!(v.entries(), Err(StoreError::Crypto(_))));
+        assert!(v.entries().unwrap().is_empty());
+        assert_eq!(v.new_unread().len(), 1);
     }
 
     #[test]

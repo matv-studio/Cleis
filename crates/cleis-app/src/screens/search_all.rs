@@ -401,6 +401,11 @@ impl CleisApp {
         };
         let target = hit.target.clone();
         s.search_all = None;
+        self.open_target(target, window, cx);
+    }
+
+    /// An item, a page… shown in its tab.
+    pub fn open_target(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         match target {
             Target::Entry(id) => self.open_log_target(super::org::LogTarget::Entry(id), window, cx),
             Target::Contact(id) => self.show_contact(id, window, cx),

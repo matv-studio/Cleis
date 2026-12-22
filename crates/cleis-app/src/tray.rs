@@ -97,7 +97,7 @@ impl CleisApp {
         match a {
             TrayAction::Open => self.show_main(cx),
             TrayAction::Lock => self.lock_by(true, window, cx),
-            TrayAction::Quit => cx.quit(),
+            TrayAction::Quit => self.leave(crate::screens::leaving::Leave::Quit, cx),
         }
     }
 
@@ -137,7 +137,7 @@ impl CleisApp {
             while let Ok(r) = rx.recv().await {
                 let done = this.update(cx, |app, cx| match r {
                     Request::Show => app.show_main(cx),
-                    Request::Quit => cx.quit(),
+                    Request::Quit => app.leave(crate::screens::leaving::Leave::Quit, cx),
                 });
                 if done.is_err() {
                     break;
@@ -172,6 +172,11 @@ impl CleisApp {
     pub fn on_main_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_edits(cx);
         if self.tray.is_none() {
+            // No icon to stay behind: closing the window quits.
+            if !self.demo && !self.parted && self.unsent() > 0 {
+                self.leave(crate::screens::leaving::Leave::Quit, cx);
+                return false;
+            }
             return true;
         }
         if let Some(h) = self.main_hwnd {

@@ -4587,15 +4587,35 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     déjà lues a changé.
   - Comptes : `ics::graph_change` / `google_change` n'envoient que les champs changés, l'événement
     relu juste avant.
-  - En suspens, à trancher par l'utilisateur :
-    1. Organisation en mémoire seulement : ce qui est changé pendant que le serveur ne répond pas
-       est perdu si Cleis se ferme.
-    2. Événements répétés de My calendar : copiés une seule fois dans Outlook et Google.
-    3. Mise à jour du serveur apportée par une appli : vérifiée contre une somme donnée par la même
-       appli ; une signature des versions fermerait ce trou.
-    4. Restaurer une sauvegarde personnelle ne remet pas ce qui a été supprimé pour de bon ni une
-       version ancienne : la sauvegarde est fusionnée, le plus récent gagne.
-    5. Invitations faites par un administrateur retiré : encore valables jusqu'à leur terme.
-    6. Un enregistrement illisible empêche d'ouvrir toute la liste de sa sorte.
-    7. Une sauvegarde envoyée par une appli pour restaurer le serveur : 256 Mo au plus (celles
-       que le serveur garde n'ont pas de limite).
+  - Les sept points soumis à l'utilisateur sont tranchés : D-313.
+- **D-313 Suites de l'audit** (22/12/2026, réponses de l'utilisateur ; maquette 99 validée).
+  1. **Fermer Cleis envoie ce qui attend, ou demande** (`screens/leaving.rs`, maquette 99, option
+     B : la liste). Pour une organisation tenue par son serveur seulement (S-13). Quitter (icône,
+     menu, mise à jour, déplacement du coffre) et le cadenas qui verrouille tout passent par
+     `CleisApp::leave`. Inactivité : le coffre reste en mémoire, verrouillé, le temps d'envoyer
+     (`Held`) ; ordinateur qui s'éteint : un dernier envoi de trois secondes (`last_send`).
+  2. **Événements répétés écrits en séries** dans Outlook et Google (`ics::graph_series`,
+     `google_series`), à l'heure locale. Leurs occurrences ne sont jamais relues comme des
+     événements (`Instance::series`). Un titre changé n'envoie ni heures ni règle : Outlook
+     remettrait à zéro les occurrences modifiées. Tant qu'un ordinateur du coffre a une version
+     avant 0.5.8 (vu depuis moins de 60 jours), une copie unique comme avant (`series_on`) : cette
+     version prendrait les occurrences pour des doubles et effacerait l'événement. Un événement
+     fait dans l'agenda d'un compte et répété est remplacé par ses occurrences. Les 29, 30 et 31
+     tombent le dernier jour des mois courts, comme dans Cleis. Les tâches répétées restent en
+     copie unique.
+  3. Signature des versions du serveur : laissé tel quel.
+  4. **Restaurer une sauvegarde personnelle** ramène le coffre à son état d'alors, après une
+     sauvegarde de l'état actuel (sans elle, rien n'est changé) : `Vault::restore_from`, daté de
+     maintenant pour que les places et les autres ordinateurs suivent. Restent : espaces
+     d'organisation, réglages, appareils, ce qui appartient aux comptes. Une page revient par un
+     changement de plus (`PageDoc::back_to`), jamais remplacée. L'effacement d'un espace se compare
+     maintenant par date dans `merge_from`.
+  5. Invitations d'un administrateur retiré annulées : Seamline S-20.
+  6. **Un enregistrement illisible est mis de côté**, noté une fois dans Logs
+     (`Vault::new_unread`), et reste dans le fichier. Ce qui suit une liste (boîte de contacts,
+     dossier Stack, copies de tâches) s'arrête alors : jamais pris pour un effacement
+     (`has_unread`).
+  7. **Sauvegardes de l'organisation sans limite de taille** (S-20) : la limite de 256 Mo venait
+     du fichier tenu entier en mémoire des deux côtés. Format 2 scellé par morceaux de 4 Mio
+     (`org_file.rs`), les sauvegardes d'avant s'ouvrent toujours ; déplacement et téléchargement
+     écrits au fil de l'eau.

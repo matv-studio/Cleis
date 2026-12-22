@@ -382,6 +382,66 @@ impl Conn {
         self.retry(|c| c.get(path))
     }
 
+    /// An answer written to a file as it comes, whatever its size. Nothing is left of one that
+    /// did not come whole.
+    pub fn download(&mut self, path: &str, to: &Path) -> Result<u64, String> {
+        let part = part_of(to);
+        let r = self
+            .retry(|c| {
+                let mut f = std::fs::File::create(&part).map_err(disk)?;
+                let n = c.download(path, &mut f)?;
+                f.sync_all().map_err(disk)?;
+                Ok(n)
+            })
+            .map_err(|e| e.to_string());
+        keep_whole(&part, to, r)
+    }
+
+    /// The server's file as a backup (`.cleisorg`), sealed as it comes.
+    pub fn backup_to(&mut self, key: &SymmetricKey, to: &Path) -> Result<u64, String> {
+        let part = part_of(to);
+        let r = self
+            .retry(|c| {
+                let f = std::fs::File::create(&part).map_err(disk)?;
+                let mut s = crate::org_file::Sealer::new(f, key).map_err(disk)?;
+                let n = c.download("/v1/backup", &mut s)?;
+                s.finish().and_then(|f| f.sync_all()).map_err(disk)?;
+                Ok(n)
+            })
+            .map_err(|e| e.to_string());
+        keep_whole(&part, to, r)
+    }
+
+    /// A backup opened as it is sent back to the server.
+    pub fn restore_from(&mut self, key: &SymmetricKey, from: &Path) -> Result<(), String> {
+        // The whole of it is readable before anything is sent.
+        crate::org_file::Opener::new(from, key)?.verify()?;
+        self.retry(|c| {
+            let mut o = crate::org_file::Opener::new(from, key).map_err(NetError::Bad)?;
+            let len = o.len;
+            let r = c.upload("/v1/restore", &mut o, len)?;
+            if (200..300).contains(&r.status) {
+                Ok(())
+            } else {
+                Err(NetError::Api(
+                    r.status,
+                    serde_json::from_slice(&r.body).unwrap_or(ApiError {
+                        password: false,
+                        error: "http".into(),
+                        // An older server: 256 MB at most.
+                        message: if r.status == 413 {
+                            tr("Update the server first (Seamline 0.5.10)").to_owned()
+                        } else {
+                            crate::trf!("HTTP {}", r.status)
+                        },
+                        pin_length: None,
+                    }),
+                ))
+            }
+        })
+        .map_err(|e| e.to_string())
+    }
+
     pub fn send(
         &mut self,
         method: &str,
@@ -405,6 +465,28 @@ impl Conn {
             }
         })
     }
+}
+
+fn disk(e: std::io::Error) -> NetError {
+    NetError::Bad(e.to_string())
+}
+
+fn part_of(to: &Path) -> PathBuf {
+    let mut p = to.as_os_str().to_owned();
+    p.push(".part");
+    PathBuf::from(p)
+}
+
+fn keep_whole(part: &Path, to: &Path, r: Result<u64, String>) -> Result<u64, String> {
+    let r = r.and_then(|n| {
+        std::fs::rename(part, to)
+            .map(|()| n)
+            .map_err(|e| e.to_string())
+    });
+    if r.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    r
 }
 
 /// What a sync brought back.
@@ -4473,18 +4555,13 @@ impl CleisApp {
         // A large file copied by a NAS before its first byte comes.
         conn.client.timeout = std::time::Duration::from_secs(600);
         let task = cx.background_spawn(async move {
-            let bytes = conn
-                .send("GET", "/v1/backup", None)
-                .map_err(|e| e.to_string())?;
-            let sealed =
-                seamline_crypto::seal(&key, BACKUP_CONTEXT, &bytes).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let name = format!(
                 "server-{}.cleisorg",
                 crate::format::stamp(cleis_core::now())
             );
             let file = dir.join(&name);
-            std::fs::write(&file, &sealed).map_err(|e| e.to_string())?;
+            let size = conn.backup_to(&key, &file)?;
             let mut not_copied = None;
             // A copy at the place chosen (GitHub, SFTP): sealed, like the local one.
             if let Some((place, secret)) = copy {
@@ -4492,7 +4569,7 @@ impl CleisApp {
                     .err()
                     .map(|e| crate::trf!("kept here, not copied ({})", e));
             }
-            Ok::<_, String>((bytes.len(), not_copied))
+            Ok::<_, String>((size, not_copied))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -4502,10 +4579,7 @@ impl CleisApp {
                     match r {
                         Ok((_, Some(e))) => crate::trf!("Not backed up: {}", e),
                         Ok((n, None)) => {
-                            crate::trf!(
-                                "Organization backed up · {}",
-                                crate::format::size(n as u64)
-                            )
+                            crate::trf!("Organization backed up · {}", crate::format::size(n))
                         }
                         Err(e) => crate::trf!("Not backed up: {}", e),
                     },
@@ -4523,20 +4597,24 @@ impl CleisApp {
     /// Opens a backup with the backup key and checks it is a readable server file.
     pub fn org_verify_backup(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        let r = backup_key(&s.vault)
-            .and_then(|k| open_backup(&k, &path))
-            .map(|b| b.len());
-        let msg = match r {
-            Ok(n) => crate::trf!("Backup readable · {}", crate::format::size(n as u64)),
-            Err(e) => crate::trf!("Backup unreadable: {}", e),
-        };
-        self.toast(msg, cx);
+        let key = backup_key(&s.vault);
+        let task = cx.background_spawn(async move {
+            key.and_then(|k| crate::org_file::Opener::new(&path, &k)?.verify())
+        });
+        cx.spawn(async move |this, cx| {
+            let msg = match task.await {
+                Ok(n) => crate::trf!("Backup readable · {}", crate::format::size(n)),
+                Err(e) => crate::trf!("Backup unreadable: {}", e),
+            };
+            this.update(cx, |app, cx| app.toast(msg, cx)).ok();
+        })
+        .detach();
     }
 
     pub fn org_restore_backup(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
-        let bytes = match backup_key(&s.vault).and_then(|k| open_backup(&k, &path)) {
-            Ok(b) => b,
+        let key = match backup_key(&s.vault) {
+            Ok(k) => k,
             Err(e) => {
                 s.toast = Some(crate::trf!("Backup unreadable: {}", e).into());
                 cx.notify();
@@ -4546,11 +4624,9 @@ impl CleisApp {
         let Some(mut conn) = self.org_conn() else {
             return;
         };
-        conn.client.timeout = std::time::Duration::from_secs(120);
-        let task = cx.background_spawn(async move {
-            conn.send("POST", "/v1/restore", Some(&bytes))
-                .map_err(|e| e.to_string())
-        });
+        // The server checks the whole of a large file before it answers.
+        conn.client.timeout = std::time::Duration::from_secs(600);
+        let task = cx.background_spawn(async move { conn.restore_from(&key, &path) });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             this.update(cx, |app, cx| {
@@ -4618,8 +4694,6 @@ impl CleisApp {
     }
 }
 
-const BACKUP_CONTEXT: &[u8] = b"cleis/org-backup/v1";
-
 /// The organization backups' key, made on first use and sealed in this vault's settings.
 fn backup_key(vault: &cleis_store::Vault) -> Result<SymmetricKey, String> {
     let stored: Option<Vec<u8>> = vault
@@ -4633,16 +4707,6 @@ fn backup_key(vault: &cleis_store::Vault) -> Result<SymmetricKey, String> {
         .set_org_setting("org_backup_key", &k.as_bytes().to_vec())
         .map_err(|e| e.to_string())?;
     Ok(k)
-}
-
-fn open_backup(key: &SymmetricKey, path: &Path) -> Result<Vec<u8>, String> {
-    let sealed = std::fs::read(path).map_err(|e| e.to_string())?;
-    let bytes = seamline_crypto::open(key, BACKUP_CONTEXT, &sealed)
-        .map_err(|_| tr("wrong backup key").to_owned())?;
-    if !bytes.starts_with(b"SQLite format 3") {
-        return Err(tr("not a server file").into());
-    }
-    Ok(bytes)
 }
 
 pub fn org_backups_dir(vault: &Path, m: &Membership) -> PathBuf {
@@ -5209,17 +5273,12 @@ impl CleisApp {
         let task = cx.background_spawn(async move {
             if export {
                 let k = backup.ok_or_else(|| "No backup key".to_string())?;
-                let bytes = conn
-                    .send("GET", "/v1/backup", None)
-                    .map_err(|e| e.to_string())?;
-                let sealed =
-                    seamline_crypto::seal(&k, BACKUP_CONTEXT, &bytes).map_err(|e| e.to_string())?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 let file = dir.join(format!(
                     "server-{}.cleisorg",
                     crate::format::stamp(cleis_core::now())
                 ));
-                std::fs::write(&file, &sealed).map_err(|e| e.to_string())?;
+                conn.backup_to(&k, &file)?;
             }
             let _: PushReply = conn
                 .call("/v1/org/delete", &OrgDelete { name })
@@ -5306,7 +5365,7 @@ fn old_key(why: &str) -> bool {
 }
 
 /// What a refused record was, in words (the toast of a push, 21/12/2026).
-fn refused_kind(kind: &str) -> &'static str {
+pub(crate) fn refused_kind(kind: &str) -> &'static str {
     match kind {
         "entry" => "item",
         "contact" => "contact",

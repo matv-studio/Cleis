@@ -47,7 +47,7 @@ pub struct ServerSide {
     /// The organization (its key), whose server is asked.
     pub key: String,
     pub windows: bool,
-    /// "192.168.5.5 · Windows".
+    /// "192.168.1.38 · Windows".
     pub who: String,
     pub disks: Vec<Disk>,
     /// The data folder now: not offered.

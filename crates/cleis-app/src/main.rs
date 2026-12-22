@@ -526,6 +526,12 @@ fn main() {
                         // Screen 03 with the server option chosen, for screenshots.
                         cleis_app::screens::org::demo_welcome(&mut app, window, cx);
                     }
+                    if let Some(m) = menu
+                        .as_deref()
+                        .filter(|m| m.starts_with("leave-") || *m == "leave")
+                    {
+                        cleis_app::screens::leaving::demo(&mut app, m, window, cx);
+                    }
                     if menu.as_deref() == Some("filter") {
                         // Screen 01b for screenshots.
                         if let Some(s) = app.session() {

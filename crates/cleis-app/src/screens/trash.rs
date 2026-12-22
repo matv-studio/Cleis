@@ -608,6 +608,11 @@ impl CleisApp {
                     });
                 }
             }
+            ConfirmAction::RestoreBackup => {
+                if let Some(p) = s.backup_to_restore.take() {
+                    self.restore_backup(p, cx);
+                }
+            }
             ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
             ConfirmAction::DeleteLocalCalendar => self.delete_local_calendar(cx),
             ConfirmAction::MakeReadable(id, p) => self.apply_protection(id, p, cx),
@@ -768,6 +773,30 @@ impl CleisApp {
                 .into(),
                 button: tr("Delete").into(),
                 action: ConfirmAction::DeleteBackup,
+                alt: None,
+            },
+            cx,
+        )
+    }
+
+    /// D-313: Restore brings the vault back as the backup has it: asked first.
+    pub fn ask_restore_backup(&mut self, file: std::path::PathBuf, cx: &mut Context<Self>) {
+        let name = file
+            .file_stem()
+            .map(|n| crate::format::backup_name(n.to_string_lossy().trim_start_matches("vault-")))
+            .unwrap_or_default();
+        if let Some(s) = self.session() {
+            s.backup_to_restore = Some(file);
+        }
+        self.ask(
+            Confirm {
+                title: crate::trf!("Restore the backup of {}?", name).into(),
+                body: tr(
+                    "The vault goes back to what it was then. A backup of today's is made first.",
+                )
+                .into(),
+                button: tr("Restore").into(),
+                action: ConfirmAction::RestoreBackup,
                 alt: None,
             },
             cx,

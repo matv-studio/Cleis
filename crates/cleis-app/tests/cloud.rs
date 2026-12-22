@@ -108,6 +108,53 @@ fn until(cx: &mut TestAppContext, what: &str, mut f: impl FnMut(&mut TestAppCont
     panic!("timed out: {what}");
 }
 
+/// D-313: a calendar as it is read by days: a series (its `recurrence`) gives its occurrences
+/// (three of them), each told by its series; `renamed`, on the series, is an occurrence changed
+/// in the account.
+fn by_days(list: &[serde_json::Value], google: bool) -> Vec<serde_json::Value> {
+    let mut out = vec![];
+    for e in list {
+        let rule = &e["recurrence"];
+        if rule.is_null() || rule.as_array().is_some_and(|a| a.is_empty()) {
+            out.push(e.clone());
+            continue;
+        }
+        let text = rule.to_string();
+        let step = if text.contains("WEEKLY") || text.contains("weekly") {
+            7
+        } else {
+            1
+        };
+        let id = e["id"].as_str().unwrap();
+        for n in 0..3i64 {
+            let mut o = e.clone();
+            o.as_object_mut().unwrap().remove("recurrence");
+            o.as_object_mut().unwrap().remove("renamed");
+            for k in ["start", "end"] {
+                for f in ["dateTime", "date"] {
+                    if let Some(t) = e[k][f].as_str() {
+                        let d = cleis_core::work::parse_iso(&t[..10]).unwrap() + n * step;
+                        o[k][f] = format!("{}{}", cleis_core::work::iso(d), &t[10..]).into();
+                    }
+                }
+            }
+            if google {
+                o["id"] = format!("{id}_{n}").into();
+                o["recurringEventId"] = id.into();
+            } else {
+                o["id"] = format!("{id}-o{n}").into();
+                o["seriesMasterId"] = id.into();
+                o["type"] = "occurrence".into();
+            }
+            if n == 1 && e["renamed"].is_string() {
+                o[if google { "summary" } else { "subject" }] = e["renamed"].clone();
+            }
+            out.push(o);
+        }
+    }
+    out
+}
+
 /// The stand-in's state: files of both providers, the valid token, what was asked.
 #[derive(Default)]
 struct Cloud {
@@ -133,6 +180,8 @@ struct Cloud {
     people: Mutex<Vec<(String, String, String)>>,
     events: Mutex<HashMap<String, Vec<serde_json::Value>>>,
     answers: Mutex<Vec<(String, String)>>,
+    /// What was asked to change of the events, as sent.
+    patches: Mutex<Vec<serde_json::Value>>,
     made: AtomicU32,
     /// D-173: OneDrive files read (downloads).
     reads: AtomicU32,
@@ -487,13 +536,25 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                             .lock()
                             .unwrap()
                             .get(&cal)
-                            .cloned()
+                            .map(|l| by_days(l, false))
                             .unwrap_or_default();
                         reply(
                             &mut stream,
                             200,
                             &[],
                             &json(serde_json::json!({ "value": v })),
+                        );
+                        return;
+                    }
+                    // The events and the series themselves (D-313).
+                    if method == "GET" && what == "events" {
+                        assert!(q["$select"].contains("transactionId"));
+                        let v = st.events.lock().unwrap().get(&cal).cloned();
+                        reply(
+                            &mut stream,
+                            200,
+                            &[],
+                            &json(serde_json::json!({ "value": v.unwrap_or_default() })),
                         );
                         return;
                     }
@@ -538,6 +599,11 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         }
                         ("PATCH", "") => {
                             let change: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                            st.patches.lock().unwrap().push(change.clone());
+                            // Outlook: a rule or times given again reset the occurrences.
+                            if change.get("recurrence").or(change.get("start")).is_some() {
+                                list[i].as_object_mut().unwrap().remove("renamed");
+                            }
                             for (k, v) in change.as_object().unwrap() {
                                 list[i][k] = v.clone();
                             }
@@ -589,7 +655,7 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                         ("GET", None) => {
                             assert_eq!(q.get("singleEvents").map(String::as_str), Some("true"));
                             assert!(q.contains_key("timeMin") && q.contains_key("timeMax"));
-                            let v = all.get(&cal).cloned().unwrap_or_default();
+                            let v = all.get(&cal).map(|l| by_days(l, true)).unwrap_or_default();
                             reply(
                                 &mut stream,
                                 200,
@@ -651,6 +717,7 @@ fn fake_cloud() -> (String, Arc<Cloud>) {
                                 "PATCH" => {
                                     let change: serde_json::Value =
                                         serde_json::from_slice(&body).unwrap();
+                                    st.patches.lock().unwrap().push(change.clone());
                                     for (k, v) in change.as_object().unwrap() {
                                         list[i][k] = v.clone();
                                     }
@@ -3993,4 +4060,281 @@ fn account_contacts_read_and_written(cx: &mut TestAppContext) {
             cleis_app::screens::accounts::Mode::Off
         );
     });
+}
+
+/// Scenario (22/12/2026, D-313): an event of My calendar repeated every week goes to the account
+/// as one series, on this computer's hours; its occurrences are never read back as events. Its
+/// title changed: the series follows, an occurrence changed in the account stays. Its link lost:
+/// found again, never made twice. No longer repeated: one event. While another computer runs an
+/// older Cleis: one event too. An event made for the account's own calendar and repeated: its
+/// occurrences are read in its place, with its page.
+fn series_in(cx: &mut TestAppContext, google: bool) {
+    use cleis_core::work::{Event, Repeat};
+    let (base, st) = fake_cloud();
+    let cal = if google {
+        "lea@example-mail.com"
+    } else {
+        "cal-a"
+    };
+    if google {
+        *st.email.lock().unwrap() = cal.into();
+    }
+    *st.calendars.lock().unwrap() = vec![(cal.into(), "Calendar".into(), true)];
+    let today = cleis_app::screens::agenda::today();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    app.update(cx, |a, _| {
+        a.cloud_hosts = cleis_app::cloud::CloudHosts::stand_in(&base)
+    });
+    cx.run_until_parked();
+    unlock(cx, h);
+    fn with<R>(
+        cx: &mut TestAppContext,
+        app: &Entity<CleisApp>,
+        f: impl FnOnce(&mut cleis_app::app::Session) -> R,
+    ) -> R {
+        app.update(cx, |a, _| match &mut a.phase {
+            Phase::Main(s) => f(s),
+            _ => panic!(),
+        })
+    }
+    let id = cleis_core::EventId::new();
+    let old = cleis_core::device::Device {
+        id: "other".into(),
+        name: "STUDIO-PC".into(),
+        os: "Windows".into(),
+        version: "0.5.7".into(),
+        first_seen: 1,
+        last_seen: cleis_core::now(),
+        forgotten: false,
+    };
+    with(cx, &app, |s| {
+        for d in s.vault.devices().unwrap() {
+            s.vault
+                .put_device(&cleis_core::device::Device {
+                    version: "0.5.8".into(),
+                    ..d
+                })
+                .unwrap();
+        }
+        assert!(cleis_app::outlook::series_on(s));
+        s.vault.put_device(&old).unwrap();
+        assert!(!cleis_app::outlook::series_on(s));
+        for e in s.agenda.events.drain(..) {
+            s.vault.purge_event(e.id).unwrap();
+        }
+        for k in s.agenda.tasks.drain(..) {
+            s.vault.purge_task(k.id).unwrap();
+        }
+        let e = Event {
+            id,
+            space: s.vault.home_space(),
+            title: "Stand-up".into(),
+            day: today + 1,
+            end_day: today + 1,
+            start: Some(570),
+            end: Some(600),
+            repeat: Repeat::Weekly,
+            ..Default::default()
+        };
+        s.vault.put_event(&e).unwrap();
+        s.agenda.events.push(e);
+    });
+    act(cx, h, |w, cx| {
+        w.click("tab-Vault", cx);
+        w.click("tab-Settings", cx)
+    });
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.settings_page = "Accounts";
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("set-outlook-add", cx));
+    let which = if google {
+        "set-connect-google"
+    } else {
+        "set-connect-microsoft"
+    };
+    act(cx, h, |w, cx| w.click(which, cx));
+    click_now(cx, h, "cloud-continue");
+    account_browser(
+        cx,
+        &app,
+        if google {
+            "auth/calendar.events"
+        } else {
+            "Calendars.ReadWrite"
+        },
+    );
+    let there = || {
+        st.events
+            .lock()
+            .unwrap()
+            .get(cal)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let name = if google { "summary" } else { "subject" };
+    until(cx, "one event written", |_| there().len() == 1);
+    until(cx, "its copy noted", |cx| {
+        with(cx, &app, |s| s.agenda.events[0].copy.is_some())
+    });
+    assert!(
+        there()[0].get("recurrence").is_none(),
+        "an older Cleis runs"
+    );
+    let read = |cx: &mut TestAppContext| {
+        app.update(cx, cleis_app::outlook::read_accounts);
+        until(cx, "read", |cx| {
+            with(cx, &app, |s| s.agenda.outside_busy.is_empty())
+        });
+    };
+    let titles = |cx: &mut TestAppContext| {
+        with(cx, &app, |s| {
+            let mut t: Vec<String> = s.agenda.events.iter().map(|e| e.title.clone()).collect();
+            t.sort();
+            t
+        })
+    };
+
+    // The other computer brought up to date: the copy becomes a series, the same one.
+    let first = there()[0]["id"].clone();
+    with(cx, &app, |s| {
+        s.vault
+            .put_device(&cleis_core::device::Device {
+                version: "0.5.8".into(),
+                ..old.clone()
+            })
+            .unwrap();
+    });
+    read(cx);
+    let one = there();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0]["id"], first);
+    assert!(!one[0]["start"]["timeZone"].is_null());
+    let start = format!("{}T09:30:00", cleis_core::work::iso(today + 1));
+    assert_eq!(one[0]["start"]["dateTime"], start.as_str());
+    if google {
+        let rule = one[0]["recurrence"][0].as_str().unwrap();
+        assert!(rule.starts_with("RRULE:FREQ=WEEKLY;BYDAY="), "{rule}");
+    } else {
+        assert_eq!(one[0]["recurrence"]["pattern"]["type"], "weekly");
+        assert_eq!(one[0]["recurrence"]["range"]["type"], "noEnd");
+    }
+    read(cx);
+    assert_eq!(titles(cx), ["Stand-up"], "no occurrence read back");
+
+    // An occurrence renamed in the account; then the series' title in Cleis.
+    st.events.lock().unwrap().get_mut(cal).unwrap()[0]["renamed"] = "Stand-up, long".into();
+    st.patches.lock().unwrap().clear();
+    with(cx, &app, |s| {
+        s.agenda.events[0].title = "Morning stand-up".into();
+        s.vault.put_event(&s.agenda.events[0].clone()).unwrap();
+    });
+    read(cx);
+    assert_eq!(there()[0][name], "Morning stand-up");
+    assert_eq!(there()[0]["renamed"], "Stand-up, long", "it stays");
+    let sent = st.patches.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].get("start").is_none() && sent[0].get("recurrence").is_none());
+    read(cx);
+    assert_eq!(st.patches.lock().unwrap().len(), 1, "sent once");
+    assert_eq!(titles(cx), ["Morning stand-up"]);
+
+    // The hour changed: the times go with the rule.
+    with(cx, &app, |s| {
+        s.agenda.events[0].start = Some(600);
+        s.agenda.events[0].end = Some(630);
+        s.vault.put_event(&s.agenda.events[0].clone()).unwrap();
+    });
+    read(cx);
+    let last = st.patches.lock().unwrap().last().cloned().unwrap();
+    assert!(!last["recurrence"].is_null() && !last["start"].is_null());
+
+    // The link lost (an answer that never came): found again.
+    with(cx, &app, |s| {
+        s.agenda.events[0].copy = None;
+        s.vault.put_event(&s.agenda.events[0].clone()).unwrap();
+    });
+    read(cx);
+    assert_eq!(there().len(), 1, "never made twice");
+    assert_eq!(titles(cx), ["Morning stand-up"]);
+
+    // No longer repeated.
+    with(cx, &app, |s| {
+        s.agenda.events[0].repeat = Repeat::Never;
+        s.vault.put_event(&s.agenda.events[0].clone()).unwrap();
+    });
+    read(cx);
+    let one = there();
+    assert_eq!(one.len(), 1);
+    let rule = &one[0]["recurrence"];
+    assert!(
+        rule.is_null() || rule.as_array().unwrap().is_empty(),
+        "{rule}"
+    );
+    // Erased here: taken away there.
+    with(cx, &app, |s| {
+        let e = s.agenda.events.remove(0);
+        cleis_app::outlook::event_copy_gone(s, &e);
+        s.vault.purge_event(e.id).unwrap();
+    });
+    read(cx);
+    assert!(there().is_empty());
+
+    // An event of the account's own calendar, repeated.
+    let page = cleis_core::PageId::new();
+    with(cx, &app, |s| {
+        let key = s.prefs.calendar.outside[..]
+            .iter()
+            .find(|c| c.is_account() && c.writable() && c.key.ends_with(cal))
+            .unwrap()
+            .key
+            .clone();
+        let e = Event {
+            id: cleis_core::EventId::new(),
+            space: s.vault.home_space(),
+            title: "Rehearsal".into(),
+            day: today + 2,
+            end_day: today + 2,
+            repeat: Repeat::Daily,
+            page: Some(page),
+            outside: Some(cleis_core::outside::OutsideRef {
+                calendar: key,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        s.vault.put_event(&e).unwrap();
+        s.agenda.events.push(e);
+    });
+    for _ in 0..2 {
+        read(cx);
+        assert_eq!(there().len(), 1);
+        with(cx, &app, |s| {
+            let mut days: Vec<i64> = s.agenda.events.iter().map(|e| e.day).collect();
+            days.sort();
+            assert_eq!(days, [today + 2, today + 3, today + 4]);
+            assert!(s.agenda.events.iter().all(|e| {
+                e.title == "Rehearsal"
+                    && e.repeat == Repeat::Never
+                    && e.page == Some(page)
+                    && e.outside.is_some()
+            }));
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn repeated_events_are_series_in_outlook(cx: &mut TestAppContext) {
+    series_in(cx, false);
+}
+
+#[gpui_kit::test]
+fn repeated_events_are_series_in_google(cx: &mut TestAppContext) {
+    series_in(cx, true);
 }

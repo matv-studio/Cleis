@@ -687,10 +687,10 @@ pub fn page(s: &Session, t: &Tokens, keep_open: bool, cx: &mut Context<CleisApp>
                         true,
                     )
                     .child(tr("Restore"))
-                    .tooltip(tip(
-                        "Brings back what this backup holds; nothing newer is lost",
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| this.restore_backup(f.clone(), cx)))
+                    .tooltip(tip("The vault as this backup has it"))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.ask_restore_backup(f.clone(), cx)),
+                    )
                     .test_support(),
                 )
                 // Shown on the row's hover (mockups 49i, 50f).
@@ -884,6 +884,11 @@ impl CleisApp {
 
     /// The move asked for the next start, then Cleis starts again (D-211).
     pub fn move_vault_and_restart(&mut self, cx: &mut Context<Self>) {
+        self.leave(super::leaving::Leave::MoveVault, cx);
+    }
+
+    /// Once nothing waits for a server (mockup 99).
+    pub fn move_vault_now(&mut self, cx: &mut Context<Self>) {
         let Some(to) = self.session().and_then(|s| s.vault_move_to.take()) else {
             return;
         };

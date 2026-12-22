@@ -197,6 +197,15 @@ enum MoveEvent {
     Copied(Result<(String, u64, Option<std::path::PathBuf>), String>),
 }
 
+/// The server's file while it is carried to its new place: erased whatever happens.
+struct Passing(std::path::PathBuf);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 impl CleisApp {
     fn moving(&mut self) -> Option<&mut MoveState> {
         crate::screens::org::org_mut(self).and_then(|o| o.ui.moving.as_mut())
@@ -295,6 +304,11 @@ impl CleisApp {
             });
         }
         let (tx, rx) = async_channel::unbounded::<MoveEvent>();
+        let copy = Passing(
+            crate::folders::local_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("server.db.copy"),
+        );
         cx.background_spawn(async move {
             let step = |s: &'static str| {
                 let _ = tx.send_blocking(MoveEvent::Step(s));
@@ -303,10 +317,10 @@ impl CleisApp {
                 let _ = tx.send_blocking(MoveEvent::Line(l));
             };
             let run = || -> Result<(String, u64, Option<std::path::PathBuf>), String> {
-                let db = conn
-                    .send("GET", "/v1/backup", None)
-                    .map_err(|e| e.to_string())?;
-                let size = db.len() as u64;
+                if let Some(d) = copy.0.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                }
+                let size = conn.download("/v1/backup", &copy.0)?;
                 line(format!(
                     "server file read: {:.1} MB",
                     size as f64 / 1_048_576.
@@ -331,7 +345,7 @@ impl CleisApp {
                         )
                         .map_err(|e| e.to_string())?;
                         let file = dir.join("server.db.copy");
-                        std::fs::write(&file, &db).map_err(|e| e.to_string())?;
+                        std::fs::copy(&copy.0, &file).map_err(|e| e.to_string())?;
                         step("Setting it up here");
                         let out = std::process::Command::new(&exe)
                             .args(["restore", "--data"])
@@ -379,7 +393,7 @@ impl CleisApp {
                             &found,
                             &name,
                             &bytes,
-                            Some(&db),
+                            Some(&copy.0),
                             data.as_deref(),
                             step,
                             line,

@@ -85,7 +85,9 @@ pub fn install(cx: &mut App, view: Entity<CleisApp>, window: AnyWindowHandle) {
             _ => app.new_entry(w, cx),
         }
     });
-    on::<Lock>(cx, &view, window, |app, w, cx| app.lock(w, cx));
+    on::<Lock>(cx, &view, window, |app, w, cx| {
+        app.leave(crate::screens::leaving::Leave::Lock(w.window_handle()), cx)
+    });
     on::<ShowVault>(cx, &view, window, |app, _, cx| tab(app, Tab::Vault, cx));
     on::<ShowCalendar>(cx, &view, window, |app, _, cx| tab(app, Tab::Calendar, cx));
     on::<ShowLibrary>(cx, &view, window, |app, _, cx| tab(app, Tab::Library, cx));
@@ -96,7 +98,12 @@ pub fn install(cx: &mut App, view: Entity<CleisApp>, window: AnyWindowHandle) {
     cx.on_action(|_: &Hide, cx: &mut App| cx.hide());
     cx.on_action(|_: &HideOthers, cx: &mut App| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx: &mut App| cx.unhide_other_apps());
-    cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+    let v = view.clone();
+    cx.on_action(move |_: &Quit, cx: &mut App| {
+        v.update(cx, |app, cx| {
+            app.leave(crate::screens::leaving::Leave::Quit, cx)
+        })
+    });
     cx.on_action(|_: &Help, cx: &mut App| cx.open_url("https://github.com/matv-studio/Cleis"));
     cx.set_menus(menus());
 }

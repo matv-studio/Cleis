@@ -186,6 +186,8 @@ pub fn drop_written_twice(s: &mut Session) -> usize {
         s.agenda
             .events
             .iter()
+            // A repeated one: an occurrence of its own series read back is no second event.
+            .filter(|e| single(e))
             .filter(|e| sent_event(s, e) && e.copy.as_ref().is_some_and(|r| !r.id.is_empty()))
             .filter(|e| {
                 let copy = e.copy.as_ref().map(|r| event_id(&r.calendar, &r.id));
@@ -202,6 +204,34 @@ pub fn drop_written_twice(s: &mut Session) -> usize {
     let gone: Vec<EventId> = twice.iter().map(|e| e.id).collect();
     s.agenda.events.retain(|e| !gone.contains(&e.id));
     gone.len()
+}
+
+/// D-313: whether repeated events go to the accounts as series. Not while a computer of this
+/// vault runs a Cleis before 0.5.8: it would take the occurrences read there for events written
+/// twice, and erase the event. One copy, on its first day, is then written as before.
+pub fn series_on(s: &Session) -> bool {
+    const SEEN: i64 = 60 * 86_400;
+    let me = s
+        .vault
+        .path()
+        .map(|p| crate::screens::devices::this_device(&p));
+    let now = cleis_core::now();
+    iana_time_zone::get_timezone().is_ok()
+        && !s.vault.devices().unwrap_or_default().iter().any(|d| {
+            Some(d.id.as_str()) != me.as_deref()
+                && !d.forgotten
+                && matches!(d.os.as_str(), "Windows" | "macOS" | "Linux")
+                && now - d.last_seen < SEEN
+                && crate::update::newer("0.5.8", &d.version)
+        })
+}
+
+/// An event as it goes to an account: repeated only when series are written.
+fn as_series(mut e: Event, series: bool) -> Event {
+    if !series {
+        e.repeat = cleis_core::work::Repeat::Never;
+    }
+    e
 }
 
 /// Mockup 69e: the copy of an event of My calendar, as written to the account.
@@ -559,6 +589,8 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
     for i in read
         .iter()
         .filter(|i| !copies.contains(&i.id) && !i.tx.as_deref().is_some_and(mine_made))
+        // D-313: nor the occurrences of a series Cleis wrote.
+        .filter(|i| !i.series.as_ref().is_some_and(|m| copies.contains(m)))
     {
         let id = event_id(&cal.key, &i.id);
         seen.insert(id);
@@ -570,7 +602,18 @@ fn apply(app: &mut CleisApp, key: &str, read: Vec<Instance>, from: i64, to: i64)
         }) {
             continue;
         }
-        let e = event_of(s, &cal, i, old);
+        // An event made in Cleis for this calendar and repeated: each occurrence keeps what
+        // only Cleis knows of it (its page, its people).
+        let from = old
+            .is_none()
+            .then(|| {
+                s.agenda
+                    .series_from
+                    .get(i.series.as_ref().unwrap_or(&i.id))
+                    .map(|t| Event { id, ..t.clone() })
+            })
+            .flatten();
+        let e = event_of(s, &cal, i, old.or(from.as_ref()));
         if old.is_some_and(|o| {
             o.outside == e.outside
                 && o.title == e.title
@@ -1261,6 +1304,11 @@ enum Send {
         event: Event,
         /// A copy Cleis made: written whole. An event of the account: only what changed.
         whole: bool,
+        /// A series whose days, hours and rule are those already written: they are not sent
+        /// again (Outlook would put back every occurrence changed or deleted there).
+        same_times: bool,
+        /// The copy was a series and no longer is.
+        ends: bool,
     },
     Delete {
         cal: String,
@@ -1319,9 +1367,38 @@ fn no_task_twice(
             }
         }
     }
+    // D-313: a series already there (Google refuses the second one itself).
+    let mut series: std::collections::HashMap<String, std::collections::HashMap<String, String>> =
+        Default::default();
     let mut out = vec![];
     for x in sends {
         match x {
+            Send::Create {
+                cal,
+                event,
+                tx: Some(tx),
+                meeting,
+            } if !single(&event) && p == Provider::Microsoft => {
+                let there = series
+                    .entry(cal.clone())
+                    .or_insert_with(|| made_there(api, token, &cal));
+                out.push(match there.get(&tx) {
+                    Some(id) => Send::Change {
+                        cal,
+                        id: id.clone(),
+                        event,
+                        whole: true,
+                        same_times: false,
+                        ends: false,
+                    },
+                    None => Send::Create {
+                        cal,
+                        event,
+                        tx: Some(tx),
+                        meeting,
+                    },
+                });
+            }
             Send::Create {
                 cal,
                 event,
@@ -1340,6 +1417,8 @@ fn no_task_twice(
                             id: keep,
                             event,
                             whole: true,
+                            same_times: false,
+                            ends: false,
                         })
                     }
                     None => out.push(Send::Create {
@@ -1389,13 +1468,104 @@ fn local_all_day(v: &mut serde_json::Value) {
 
 /// What a copy written by Cleis (a task, an event of My calendar) was last sent as: its
 /// fingerprint, and for an all-day one the zone fix above (sent again once).
+///
+/// D-313: a series adds its rule, days and hours, told apart from the rest ([`series_print`]).
 pub fn sent_print(e: &Event) -> String {
-    let f = fingerprint(e);
+    let mut f = fingerprint(e);
     if e.start.is_none() {
-        format!("{f}~day")
-    } else {
-        f
+        f.push_str("~day");
     }
+    if !single(e) {
+        f.push_str(&format!(
+            "~rep:{:?}:{}:{}:{:?}:{:?}",
+            e.repeat, e.day, e.end_day, e.start, e.end
+        ));
+    }
+    f
+}
+
+/// The series part of what a copy was last sent as.
+fn series_print(seen: &str) -> Option<&str> {
+    seen.find("~rep:").map(|i| &seen[i..])
+}
+
+/// This computer's zone as the accounts name it.
+fn zone() -> String {
+    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into())
+}
+
+/// `more`'s fields put in `body`.
+fn put_all(body: &mut serde_json::Value, more: serde_json::Value) {
+    if let (Some(o), serde_json::Value::Object(m)) = (body.as_object_mut(), more) {
+        o.extend(m);
+    }
+}
+
+/// A change of a series Cleis wrote: its rule too, or nothing of its times when they are the
+/// same.
+fn series_fields(
+    body: &mut serde_json::Value,
+    p: Provider,
+    e: &Event,
+    same_times: bool,
+    ends: bool,
+) {
+    if same_times {
+        if let Some(o) = body.as_object_mut() {
+            for k in ["start", "end", "isAllDay"] {
+                o.remove(k);
+            }
+        }
+    } else if !single(e) || ends {
+        put_all(
+            body,
+            match p {
+                Provider::Microsoft => ics::graph_series(e, &zone()),
+                Provider::Google => ics::google_series(e, &zone()),
+            },
+        );
+    }
+}
+
+/// An event of the account given a repeat in Cleis: the rule goes with the change, unless it is
+/// itself an occurrence of a series (it stays one).
+fn repeat_given(body: &mut serde_json::Value, p: Provider, now: &serde_json::Value, e: &Event) {
+    let one_of_many = match p {
+        Provider::Microsoft => {
+            matches!(now["type"].as_str(), Some("occurrence" | "exception"))
+                || now["seriesMasterId"]
+                    .as_str()
+                    .is_some_and(|x| !x.is_empty())
+        }
+        Provider::Google => now["recurringEventId"].is_string(),
+    };
+    if !single(e) && !one_of_many {
+        series_fields(body, p, e, false, false);
+    }
+}
+
+/// The events of a calendar by their `transactionId` (Graph lists the series there, which a
+/// reading by days gives as occurrences): a series is found again as a single event is.
+fn made_there(api: &str, token: &str, cal: &str) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut url = format!("{api}/me/calendars/{cal}/events?$select=id,transactionId,type&$top=500");
+    for _ in 0..20 {
+        let Ok((_, v)) = cloud::graph("GET", &url, token, None) else {
+            break;
+        };
+        for e in v["value"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(tx)) = (e["id"].as_str(), e["transactionId"].as_str())
+                && cleis_made(tx)
+            {
+                out.entry(tx.to_owned()).or_insert_with(|| id.to_owned());
+            }
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(n) => url = n.to_owned(),
+            None => break,
+        }
+    }
+    out
 }
 
 /// One change sent to Graph.
@@ -1413,6 +1583,7 @@ fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Optio
             Some(&{
                 let mut v = ics::to_graph(event, &to_utc, *meeting);
                 local_all_day(&mut v);
+                series_fields(&mut v, Provider::Microsoft, event, false, false);
                 // A task's copy carries its id: another computer reading the account knows
                 // it for the copy it is (and Graph makes it once).
                 if let Some(tx) = tx {
@@ -1432,14 +1603,29 @@ fn send_graph(api: &str, token: &str, x: &Send) -> Result<Option<(EventId, Optio
             ))
         }),
         Send::Change {
-            id, event, whole, ..
+            id,
+            event,
+            whole,
+            same_times,
+            ends,
+            ..
         } => {
             let url = format!("{api}/me/events/{id}");
             let mut body = if *whole {
-                ics::to_graph(event, &to_utc, false)
+                let mut v = ics::to_graph(event, &to_utc, false);
+                local_all_day(&mut v);
+                series_fields(&mut v, Provider::Microsoft, event, *same_times, *ends);
+                v
             } else {
                 let (_, now) = cloud::graph("GET", &url, token, None)?;
-                ics::graph_change(&now, event, &to_local, &to_utc)
+                // A series whose occurrences were not read yet: written whole.
+                let mut v = if now["type"].as_str() == Some("seriesMaster") {
+                    ics::to_graph(event, &to_utc, false)
+                } else {
+                    ics::graph_change(&now, event, &to_local, &to_utc)
+                };
+                repeat_given(&mut v, Provider::Microsoft, &now, event);
+                v
             };
             local_all_day(&mut body);
             let v = if body.as_object().is_some_and(|o| o.is_empty()) {
@@ -1502,6 +1688,7 @@ fn send_google(
             tx,
         } => {
             let mut body = ics::to_google(event, &to_utc, *meeting);
+            series_fields(&mut body, Provider::Google, event, false, false);
             let gid = tx.as_deref().and_then(ics::google_id);
             if let Some(g) = &gid {
                 body["id"] = serde_json::Value::String(g.clone());
@@ -1546,13 +1733,19 @@ fn send_google(
             id,
             event,
             whole,
+            same_times,
+            ends,
         } => {
             let url = format!("{base}/calendars/{}/events/{}", seg(cal), seg(id));
             let body = if *whole {
-                ics::to_google(event, &to_utc, false)
+                let mut v = ics::to_google(event, &to_utc, false);
+                series_fields(&mut v, Provider::Google, event, *same_times, *ends);
+                v
             } else {
                 let (_, now) = cloud::google("GET", &url, token, None)?;
-                ics::google_change(&now, event, &to_local, &to_utc)
+                let mut v = ics::google_change(&now, event, &to_local, &to_utc);
+                repeat_given(&mut v, Provider::Google, &now, event);
+                v
             };
             if body.as_object().is_some_and(|o| o.is_empty()) {
                 return Ok(sent(event.id, id.clone(), &serde_json::Value::Null));
@@ -1731,6 +1924,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
     drop_written_twice(s);
     let today = crate::screens::agenda::today();
     let (from, to) = (today - BACK, today + AHEAD);
+    let series = series_on(s);
     for acc in accounts(s) {
         let p = acc.provider;
         let busy_key = setting_key(p, &acc.account);
@@ -1763,16 +1957,18 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                 if r.id.is_empty() && can_edit {
                     sends.push(Send::Create {
                         cal: calendar.to_owned(),
-                        event: e.clone(),
+                        event: as_series(e.clone(), series),
                         meeting: c.meetings() && r.teams,
                         tx: Some(event_tx(e.id)),
                     });
-                } else if can_edit && r.seen != fingerprint(e) {
+                } else if can_edit && (r.seen != fingerprint(e) || series && !single(e)) {
                     sends.push(Send::Change {
                         cal: calendar.to_owned(),
                         id: r.id.clone(),
-                        event: e.clone(),
+                        event: as_series(e.clone(), series),
                         whole: false,
+                        same_times: false,
+                        ends: false,
                     });
                 }
             }
@@ -1826,6 +2022,8 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                 id: r.id.clone(),
                                 event: e,
                                 whole: true,
+                                same_times: false,
+                                ends: false,
                             });
                             task_sends.push((EventId(k.id.0), c.key.clone()));
                         }
@@ -1845,7 +2043,8 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             // The copy of an organization's task no longer there (erased, or no longer
             // mine to see): taken back.
             for (id, r) in &s.task_copies {
-                if r.calendar == c.key
+                if !s.vault.has_unread("task", None)
+                    && r.calendar == c.key
                     && !r.id.is_empty()
                     && !s.agenda.tasks.iter().any(|k| k.id == *id)
                 {
@@ -1883,13 +2082,17 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                         copy_sends.push((e.id, String::new()));
                     }
                     (Some(r), true) if !r.id.is_empty() => {
-                        let x = copy_event(e);
-                        if r.seen != sent_print(&x) {
+                        let x = as_series(copy_event(e), series);
+                        let now = sent_print(&x);
+                        if r.seen != now {
+                            let (was, is) = (series_print(&r.seen), series_print(&now));
                             sends.push(Send::Change {
                                 cal: calendar.to_owned(),
                                 id: r.id.clone(),
-                                event: x,
                                 whole: true,
+                                same_times: is.is_some() && was == is,
+                                ends: was.is_some() && is.is_none(),
+                                event: x,
                             });
                             copy_sends.push((e.id, c.key.clone()));
                         }
@@ -1897,7 +2100,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     (_, true) if e.copy.as_ref().is_none_or(|r| r.id.is_empty()) => {
                         sends.push(Send::Create {
                             cal: calendar.to_owned(),
-                            event: copy_event(e),
+                            event: as_series(copy_event(e), series),
                             meeting: false,
                             tx: Some(event_tx(e.id)),
                         });
@@ -1977,6 +2180,18 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
             // 22/12/2026 (audit): each event as it was when sent: one changed in Cleis while
             // the account answered is still to send (it was taken for sent, then put back as
             // the account had it).
+            // The events of the accounts given a repeat: read again as their occurrences.
+            let spread: Vec<EventId> = sends
+                .iter()
+                .filter_map(|x| match x {
+                    Send::Create { event, .. } | Send::Change { event, .. }
+                        if event.outside.is_some() && !single(event) =>
+                    {
+                        Some(event.id)
+                    }
+                    _ => None,
+                })
+                .collect();
             let as_sent: std::collections::HashMap<EventId, (String, String)> = sends
                 .iter()
                 .filter_map(|x| match x {
@@ -2019,7 +2234,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     Err(e) => read.push((c.key.clone(), vec![], Some(e))),
                 }
             }
-            Ok::<_, String>((g.refresh, sent, as_sent, errors, read, listed))
+            Ok::<_, String>((g.refresh, sent, as_sent, spread, errors, read, listed))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -2028,7 +2243,7 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                     s.agenda.outside_busy.remove(&busy_key);
                 }
                 match r {
-                    Ok((refresh, sent, as_sent, errors, read, listed)) => {
+                    Ok((refresh, sent, as_sent, spread, errors, read, listed)) => {
                         if let Some(listed) = listed {
                             relist(app, listed, cx);
                         }
@@ -2131,6 +2346,21 @@ pub fn read_accounts(app: &mut CleisApp, cx: &mut Context<CleisApp>) {
                                         None => k.outside = None,
                                     }
                                     let _ = s.vault.put_task(k);
+                                    continue;
+                                }
+                                // D-313: an event of the account given a repeat: its
+                                // occurrences, read just after, take its place.
+                                if let Some((gid, _, _)) = &done
+                                    && spread.contains(&id)
+                                    && let Some(i) = s.agenda.events.iter().position(|e| {
+                                        e.id == id && as_sent[&id].0 == fingerprint(e)
+                                    })
+                                {
+                                    let mut e = s.agenda.events.remove(i);
+                                    let _ = s.vault.purge_event(id);
+                                    e.repeat = cleis_core::work::Repeat::Never;
+                                    e.outside = None;
+                                    s.agenda.series_from.insert(gid.clone(), e);
                                     continue;
                                 }
                                 match done {

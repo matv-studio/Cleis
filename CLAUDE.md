@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-312,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-313,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -1073,3 +1073,13 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
 - Ctrl+Z (D-312) : une tâche changée depuis la Library porte `UndoStep::library` et une place
   `CALENDAR_STEP` dans `undo_order` ; `RecordStep::made_in(tab)` pour un contact changé depuis le
   Vault.
+- Quitter, verrouiller (D-313) : jamais `cx.quit()` ni `lock` directement depuis un bouton :
+  `app.leave(Leave::Quit | Lock(…) | …)` (`screens/leaving.rs`) envoie d'abord ce qui attend. Démo
+  `--menu leave|leave-lock|leave-sending` ; essai `quitting_sends_what_waits_or_asks`.
+- Séries d'un compte (D-313) : ce qui est envoyé passe par `as_series(e, series_on(s))`, son
+  empreinte par `sent_print` (`~rep:` : règle, jours, heures) ; essais `repeated_events_are_series_in_…`
+  (faux comptes qui déplient les séries, `by_days`).
+- Illisible (D-313) : une nouvelle synchro qui déduit un effacement d'une absence vérifie
+  `vault.has_unread(sorte, espace)`.
+- Restauration (D-313) : `sync::brought_back` ; une sorte nouvelle qui appartient à un compte ou à
+  l'ordinateur s'ajoute à `STAY` dans `Vault::restore_from`.

@@ -1,13 +1,16 @@
 # Cleis — état
 
-## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-312)
+## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-313)
 0.5.7 et Seamline 0.5.9 installées. Fait : boîte reconnectée (D-309), fenêtre « Moving local
 data » retirée, couleurs d'étiquettes, sous-dossiers de contacts Outlook, plus de Stack dans
 Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310), retours sur le
 Stack et les Contacts (D-311). Seamline pris par
-`rev` : passer à l'étiquette `v0.5.10` à la version. Audit fait (D-312,
-`docs/AUDIT-2026-12-22.md`) ; sept points à trancher (D-312, « En suspens »). **Ni étiquette ni
-build avant l'accord de l'utilisateur.** Notes : `docs/notes/v0.5.8.md`.
+`rev` : passer à l'étiquette `v0.5.10` à la version. Audit fait (D-312, `docs/AUDIT-2026-12-22.md`) et ses sept
+points réglés (D-313). Build des deux applis demandé par l'utilisateur à la fin de l'audit
+(16:30) : Seamline 0.5.10, puis Cleis 0.5.8.
+À vérifier en vrai : événements répétés sur un compte Microsoft et un compte Google (seulement
+contre de faux comptes ici), vue web et code du Mac.
+Notes : `docs/notes/v0.5.8.md`.
 
 ## 21/12/2026, soir — 0.5.6 puis 0.5.7 (Seamline 0.5.9)
 - 0.5.6 : Settings › Logs (D-304), espaces non réservés à tous et espaces par sorte (D-305,
@@ -20,7 +23,7 @@ build avant l'accord de l'utilisateur.** Notes : `docs/notes/v0.5.8.md`.
   réglage (D-307, case Tasks) ; Logs au pied de la barre d'Activity ; code mort retiré.
 - Mise à jour du serveur depuis Cleis : reproduite sur le PC (service d'essai, 0.5.7 → 0.5.9
   et 0.5.4 → 0.5.9 sans GitHub, archive apportée) : réussie en 8 s ; pas de défaut trouvé.
-  À tester en vrai sur 192.168.5.5 (0.5.6 → 0.5.9), panneau ouvert.
+  À tester en vrai sur le serveur de l'organisation (0.5.6 → 0.5.9), panneau ouvert.
 - À faire : `seamline-server init` lancé par SSH sur Windows (USERDOMAIN = WORKGROUP) ne
   restreint pas les droits du dossier de données (`restrict`, icacls) ; doubles déjà faits à
   nettoyer par Merge & fix ; second « Uncategorized » à supprimer.

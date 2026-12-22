@@ -21430,3 +21430,177 @@ fn label_colours_kept_when_their_folder_goes(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// Scenario (22/12/2026, D-313): Settings › Sync & backups › Restore asks, writes a backup of the
+/// vault as it is, then brings it back to the one chosen: an item changed, one erased, one made
+/// since, a page changed; the copy of an event in an account is taken away, never doubled. The
+/// backup made just before gives everything back.
+#[gpui_kit::test]
+fn backup_restored_after_a_backup(cx: &mut TestAppContext) {
+    use cleis_core::outside::OutsideRef;
+    let (dir, h, app) = demo_open(cx);
+    let path = dir.path().join("demo.cleis");
+    let bdir = cleis_app::sync::backups_dir(&path);
+    std::fs::create_dir_all(&bdir).unwrap();
+    let old = bdir.join("vault-2026-12-01-090000.cleis");
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let session = |cx: &mut TestAppContext, f: &mut dyn FnMut(&mut cleis_app::app::Session)| {
+        app.update(cx, |a, _| {
+            let Phase::Main(s) = &mut a.phase else {
+                panic!()
+            };
+            f(s)
+        })
+    };
+    let (mut changed, mut erased, mut page, mut had) = (None, None, None, 0);
+    let mut event = cleis_core::work::Event {
+        title: "Quarterly review".into(),
+        day: 20_000,
+        end_day: 20_000,
+        ..Default::default()
+    };
+    let mut cal = String::new();
+    session(cx, &mut |s| {
+        let c = &s.prefs.calendar.outside;
+        cal = c.iter().find(|c| c.writable()).unwrap().key.clone();
+    });
+    let link = |id: &str| {
+        Some(OutsideRef {
+            calendar: cal.clone(),
+            id: id.into(),
+            seen: "x".into(),
+            ..Default::default()
+        })
+    };
+    session(cx, &mut |s| {
+        event.space = s.vault.home_space();
+        s.vault.put_event(&event).unwrap();
+        changed = Some(s.entries[0].clone());
+        erased = Some(s.entries[1].clone());
+        had = s.entries.len();
+        page = s
+            .library
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.meta.kind == cleis_core::library::NodeKind::Page && n.meta.trashed.is_none()
+            })
+            .map(|(id, n)| (*id, n.meta.title.clone()));
+        s.vault.copy_to(&old).unwrap();
+    });
+    let (changed, erased, page) = (changed.unwrap(), erased.unwrap(), page.unwrap());
+    let made = cleis_core::work::Event {
+        id: cleis_core::EventId::new(),
+        title: "Made since".into(),
+        copy: link("copy-2"),
+        ..event.clone()
+    };
+    app.update(cx, |a, cx| {
+        a.lib_change(page.0, |d| d.set_title("Renamed since"), cx);
+    });
+    session(cx, &mut |s| {
+        let mut e = changed.clone();
+        e.name = "Changed since".into();
+        s.vault.put_entry(&e).unwrap();
+        s.vault.purge_entry(erased.id).unwrap();
+        s.vault
+            .put_entry(&cleis_core::Entry::new(s.vault.home_space(), "Made since"))
+            .unwrap();
+        // Copied to an account since; another made and copied.
+        let mut x = event.clone();
+        x.title = "Review moved".into();
+        x.copy = link("copy-1");
+        s.vault.put_event(&x).unwrap();
+        s.vault.put_event(&made).unwrap();
+        cleis_app::sync::reload(s).unwrap();
+    });
+
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Sync & backups", cx));
+    act(cx, h, |w, cx| w.click("restore-0", cx));
+    assert!(window_has(cx, h, "confirm-ok"));
+    act(cx, h, |w, cx| w.click("confirm-cancel", cx));
+    session(cx, &mut |s| {
+        assert!(s.entries.iter().any(|e| e.name == "Changed since"));
+    });
+    act(cx, h, |w, cx| w.click("restore-0", cx));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    cx.run_until_parked();
+    assert_eq!(cleis_app::sync::backups(&path).len(), 2, "one made first");
+    session(cx, &mut |s| {
+        let toast = s.toast.clone().unwrap_or_default();
+        assert!(toast.contains("Backup restored"), "{toast}");
+        assert_eq!(s.entries.len(), had);
+        assert!(s.entries.iter().any(|e| e.id == erased.id));
+        assert!(
+            s.entries
+                .iter()
+                .any(|e| e.id == changed.id && e.name == changed.name)
+        );
+        assert_eq!(s.library.nodes[&page.0].meta.title, page.1);
+        let e = s.agenda.events.iter().find(|e| e.id == event.id).unwrap();
+        assert_eq!(e.title, "Quarterly review");
+        assert_eq!(e.copy.as_ref().unwrap().id, "copy-1", "the copy is known");
+        assert!(!s.agenda.events.iter().any(|e| e.id == made.id));
+        assert!(
+            s.agenda
+                .trash_events
+                .iter()
+                .any(|e| e.outside.as_ref().is_some_and(|r| r.id == "copy-2")),
+            "its copy is taken away in the account"
+        );
+    });
+    // The one made just before (the newest, first of the list).
+    act(cx, h, |w, cx| w.click("restore-0", cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1100));
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    cx.run_until_parked();
+    session(cx, &mut |s| {
+        let names: Vec<_> = s.entries.iter().map(|e| e.name.clone()).collect();
+        assert!(names.contains(&"Changed since".into()) && names.contains(&"Made since".into()));
+        assert!(!s.entries.iter().any(|e| e.id == erased.id));
+        assert_eq!(s.library.nodes[&page.0].meta.title, "Renamed since");
+    });
+}
+
+/// 22/12/2026 (D-313): one damaged record no longer keeps the vault shut: the others are shown,
+/// the log says which.
+#[gpui_kit::test]
+fn a_damaged_record_is_left_aside(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.cleis");
+    cleis_app::demo::create(&path).unwrap();
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let n = c
+            .execute(
+                "UPDATE records SET sealed = x'00' WHERE kind = 'entry'
+                   AND id = (SELECT min(id) FROM records WHERE kind = 'entry' AND deleted IS NULL)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.press("enter", cx);
+    });
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else {
+            panic!("opened")
+        };
+        assert!(s.entries.len() > 3);
+        assert_eq!(
+            s.client_log
+                .lines
+                .iter()
+                .filter(|l| l.message.starts_with("An item cannot be read"))
+                .count(),
+            1
+        );
+    });
+}

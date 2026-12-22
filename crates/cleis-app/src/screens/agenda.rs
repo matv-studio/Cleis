@@ -144,6 +144,9 @@ pub struct AgendaUi {
     pub preview_task: Option<Task>,
     /// Ctrl+Z: what each change replaced, the last last (29/11/2026).
     pub undo: Vec<UndoStep>,
+    /// D-313: events made in Cleis for an account's calendar and repeated, by the id of their
+    /// series there: what their occurrences take when read the first time.
+    pub series_from: std::collections::HashMap<String, Event>,
     /// Steps undone, for Ctrl+Shift+Z / Ctrl+Y (emptied by any new change).
     pub redo: Vec<UndoStep>,
     /// The period last shown, and the way the days slid to it (D-161): (span and view, period,

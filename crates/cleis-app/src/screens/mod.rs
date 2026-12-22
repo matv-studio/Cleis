@@ -33,6 +33,7 @@ pub mod inspector;
 pub mod job;
 pub mod keys;
 pub mod leave_disk;
+pub mod leaving;
 pub mod lib_blocks;
 pub mod lib_files;
 pub mod lib_glance;

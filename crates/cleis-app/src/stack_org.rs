@@ -269,7 +269,10 @@ impl CleisApp {
         for (key, spaces) in volatile_orgs(s) {
             let Some(s) = self.session() else { return };
             // A locked part of the Library: its tree is not known here now.
-            if spaces.iter().any(|sp| s.hides("library", *sp)) {
+            if spaces
+                .iter()
+                .any(|sp| s.hides("library", *sp) || s.vault.has_unread("page", Some(*sp)))
+            {
                 continue;
             }
             let r = s.stack.remote.entry(key.clone()).or_default();

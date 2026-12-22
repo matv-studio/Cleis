@@ -4070,6 +4070,7 @@ impl CleisApp {
             save(s, id);
         }
         take_merges(s);
+        crate::sync::note_unread(s);
         if s.library.open.is_none() {
             s.library.open = s
                 .prefs

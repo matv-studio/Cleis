@@ -365,6 +365,33 @@ async fn put(sftp: &SftpSession, path: &str, name: &str, bytes: &[u8]) -> Result
     f.shutdown().await.map_err(|e| format!("{name}: {e}"))
 }
 
+/// The same from a file, read as it is sent (an organization's data, whatever its size).
+async fn put_file(
+    sftp: &SftpSession,
+    path: &str,
+    name: &str,
+    from: &std::path::Path,
+) -> Result<(), String> {
+    use std::io::Read;
+    use tokio::io::AsyncWriteExt;
+    let mut file = std::fs::File::open(from).map_err(|e| format!("{name}: {e}"))?;
+    let mut f = sftp
+        .create(path.to_owned())
+        .await
+        .map_err(|e| format!("{name}: {e}"))?;
+    let mut buf = vec![0u8; PIECE];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| format!("{name}: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        f.write_all(&buf[..n])
+            .await
+            .map_err(|e| format!("{name}: {e}"))?;
+    }
+    f.shutdown().await.map_err(|e| format!("{name}: {e}"))
+}
+
 const PIECE: usize = 32 * 1024;
 
 async fn connect(nas: &Nas) -> Result<(client::Handle<Keep>, String), String> {
@@ -571,7 +598,7 @@ pub fn install(
     found: &Found,
     org: &str,
     package: &[u8],
-    copy: Option<&[u8]>,
+    copy: Option<&std::path::Path>,
     data: Option<&str>,
     step: impl Fn(&'static str),
     log: impl Fn(String),
@@ -610,7 +637,7 @@ pub fn install(
                 .map_err(|e| format!("SFTP: {e}"))?;
             put(&sftp, &file, &file, package).await?;
             if let Some(db) = copy {
-                put(&sftp, &format!("{tmp}/server.db.copy"), "server.db", db).await?;
+                put_file(&sftp, &format!("{tmp}/server.db.copy"), "server.db", db).await?;
             }
             let _ = sftp.close().await;
         }
@@ -719,7 +746,7 @@ fn install_windows(
     nas: &Nas,
     org: &str,
     package: &[u8],
-    copy: Option<&[u8]>,
+    copy: Option<&std::path::Path>,
     data: Option<&str>,
     step: impl Fn(&'static str),
     log: impl Fn(String),
@@ -771,7 +798,7 @@ fn install_windows(
             let exe = "seamline-server.exe";
             put(&sftp, &format!("{dir}/{exe}"), exe, package).await?;
             if let Some(db) = copy {
-                put(&sftp, &format!("{dir}/server.db.copy"), "server.db", db).await?;
+                put_file(&sftp, &format!("{dir}/server.db.copy"), "server.db", db).await?;
             }
             put(
                 &sftp,

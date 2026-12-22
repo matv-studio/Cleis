@@ -38,6 +38,9 @@ pub struct Instance {
     pub private: bool,
     /// Graph's `transactionId`, when an app set one (a copy of a Cleis task: 17/12/2026).
     pub tx: Option<String>,
+    /// The series it is an occurrence of (Graph's `seriesMasterId`, Google's
+    /// `recurringEventId`).
+    pub series: Option<String>,
 }
 
 // ---------------------------------------------------------------- lines
@@ -936,6 +939,7 @@ fn instance(
             .text("CLASS")
             .is_some_and(|c| matches!(c.trim(), "PRIVATE" | "CONFIDENTIAL")),
         tx: None,
+        series: None,
     })
 }
 
@@ -1112,9 +1116,118 @@ pub fn rule_of(r: crate::work::Repeat, first: i64) -> String {
             "FREQ=WEEKLY;BYDAY={}",
             CODES[crate::work::weekday(first) as usize]
         ),
-        Repeat::Monthly => "FREQ=MONTHLY".into(),
-        Repeat::Yearly => "FREQ=YEARLY".into(),
+        // D-313: the 29th, 30th or 31st falls on the last day of a shorter month, as in Cleis
+        // (a plain rule skips that month).
+        Repeat::Monthly => match crate::work::ymd(first).2 {
+            d if d > 28 => format!(
+                "FREQ=MONTHLY;BYMONTHDAY={};BYSETPOS=-1",
+                (28..=d)
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            _ => "FREQ=MONTHLY".into(),
+        },
+        Repeat::Yearly => match crate::work::ymd(first) {
+            (_, 2, 29) => "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1".into(),
+            _ => "FREQ=YEARLY".into(),
+        },
     }
+}
+
+/// The first day of a repeated event as an account takes it: a rule for the weekdays starts on
+/// one.
+fn series_start(e: &crate::work::Event) -> i64 {
+    let w = i64::from(crate::work::weekday(e.day));
+    if e.repeat == crate::work::Repeat::Weekdays && w >= 5 {
+        e.day + 7 - w
+    } else {
+        e.day
+    }
+}
+
+/// `2026-12-03T10:00:00`, the time on the wall.
+fn wall(day: i64, m: u16) -> String {
+    format!("{}T{:02}:{:02}:00", crate::work::iso(day), m / 60, m % 60)
+}
+
+/// The days and hours of a repeated event for an account, on the wall of `zone` (IANA): the
+/// hour stays the same in summer and in winter. First (day, hour), last (day, hour).
+fn series_span(e: &crate::work::Event) -> ((i64, u16), (i64, u16)) {
+    let d0 = series_start(e);
+    let d1 = d0 + (e.end_day - e.day).max(0);
+    match e.start {
+        Some(a) => {
+            let b = e.end.unwrap_or(a.saturating_add(60).min(1439));
+            ((d0, a), (d1, b))
+        }
+        // The end day excluded.
+        None => ((d0, 0), (d1 + 1, 0)),
+    }
+}
+
+/// What a repeated event adds to [`to_graph`]: its days and hours, and how it repeats
+/// (`recurrence`). Graph takes the last day of a month shorter than `dayOfMonth`, as Cleis.
+pub fn graph_series(e: &crate::work::Event, zone: &str) -> serde_json::Value {
+    use crate::work::Repeat;
+    const DAYS: [&str; 7] = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    let ((d0, a), (d1, b)) = series_span(e);
+    let (_, m, d) = crate::work::ymd(d0);
+    let pattern = match e.repeat {
+        Repeat::Never => return serde_json::json!({ "recurrence": null }),
+        Repeat::Daily => serde_json::json!({ "type": "daily", "interval": 1 }),
+        Repeat::Weekdays => serde_json::json!({
+            "type": "weekly", "interval": 1, "daysOfWeek": DAYS[..5], "firstDayOfWeek": "monday",
+        }),
+        Repeat::Weekly => serde_json::json!({
+            "type": "weekly", "interval": 1, "firstDayOfWeek": "monday",
+            "daysOfWeek": [DAYS[crate::work::weekday(d0) as usize]],
+        }),
+        Repeat::Monthly => {
+            serde_json::json!({ "type": "absoluteMonthly", "interval": 1, "dayOfMonth": d })
+        }
+        Repeat::Yearly => serde_json::json!({
+            "type": "absoluteYearly", "interval": 1, "dayOfMonth": d, "month": m,
+        }),
+    };
+    serde_json::json!({
+        "start": { "dateTime": wall(d0, a), "timeZone": zone },
+        "end": { "dateTime": wall(d1, b), "timeZone": zone },
+        "isAllDay": e.start.is_none(),
+        "recurrence": {
+            "pattern": pattern,
+            "range": {
+                "type": "noEnd",
+                "startDate": crate::work::iso(d0),
+                "recurrenceTimeZone": zone,
+            },
+        },
+    })
+}
+
+/// [`graph_series`] for Google Calendar.
+pub fn google_series(e: &crate::work::Event, zone: &str) -> serde_json::Value {
+    if e.repeat == crate::work::Repeat::Never {
+        return serde_json::json!({ "recurrence": [] });
+    }
+    let ((d0, a), (d1, b)) = series_span(e);
+    let at = |d: i64, m: u16| match e.start {
+        Some(_) => serde_json::json!({ "dateTime": wall(d, m), "timeZone": zone }),
+        None => serde_json::json!({ "date": crate::work::iso(d) }),
+    };
+    serde_json::json!({
+        "start": at(d0, a),
+        "end": at(d1, b),
+        "recurrence": [format!("RRULE:{}", rule_of(e.repeat, d0))],
+    })
 }
 
 // ---------------------------------------------------------------- Microsoft Graph
@@ -1197,6 +1310,10 @@ pub fn from_graph(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         },
         private: matches!(v["sensitivity"].as_str(), Some("private" | "confidential")),
         tx: v["transactionId"].as_str().map(str::to_owned),
+        series: v["seriesMasterId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
     })
 }
 
@@ -1513,6 +1630,7 @@ pub fn from_google(v: &serde_json::Value, local: ToLocal) -> Option<Instance> {
         answer,
         private: matches!(v["visibility"].as_str(), Some("private" | "confidential")),
         tx,
+        series: v["recurringEventId"].as_str().map(str::to_owned),
     })
 }
 
@@ -1625,6 +1743,76 @@ mod tests {
     }
 
     const OUTLOOK: &str = "BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nPRODID:Microsoft Exchange Server 2010\r\nVERSION:2.0\r\nX-WR-CALNAME:Calendar\r\nBEGIN:VTIMEZONE\r\nTZID:Romance Standard Time\r\nBEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:040000008200E00074C5B7101A82E00800000000\r\nSUMMARY:Weekly review\r\nDTSTART;TZID=Romance Standard Time:20261102T093000\r\nDTEND;TZID=Romance Standard Time:20261102T103000\r\nRRULE:FREQ=WEEKLY;UNTIL=20261231T083000Z;INTERVAL=1;BYDAY=MO;WKST=MO\r\nEXDATE;TZID=Romance Standard Time:20261116T093000\r\nDESCRIPTION:Join: https://teams.microsoft.com/l/meetup-join/19%3ameeting_x\r\n  rest of the line\r\nLOCATION:Studio\\, room 2\r\nORGANIZER;CN=Camille Martin:mailto:camille@example-studio.com\r\nSEQUENCE:2\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:040000008200E00074C5B7101A82E00800000000\r\nRECURRENCE-ID;TZID=Romance Standard Time:20261123T093000\r\nSUMMARY:Weekly review (moved)\r\nDTSTART;TZID=Romance Standard Time:20261124T140000\r\nDTEND;TZID=Romance Standard Time:20261124T150000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:holiday-1\r\nSUMMARY:Bank holiday\r\nDTSTART;VALUE=DATE:20261225\r\nDTEND;VALUE=DATE:20261226\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:summer\r\nSUMMARY:Summer call\r\nDTSTART:20260715T070000Z\r\nDURATION:PT45M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// D-313: each repeat of Cleis as an account takes it: the rule falls on the days Cleis
+    /// shows, over three years (short months, 29 February).
+    #[test]
+    fn repeats_as_series() {
+        use crate::work::{Event, Repeat, days, occurs};
+        let to = days(2030, 3, 31);
+        for first in [
+            days(2027, 1, 31),
+            days(2027, 1, 30),
+            days(2027, 1, 29),
+            days(2027, 1, 15),
+            days(2028, 2, 29),
+            days(2027, 5, 7),
+        ] {
+            for r in Repeat::ALL.into_iter().filter(|r| *r != Repeat::Never) {
+                let e = Event {
+                    day: first,
+                    end_day: first,
+                    start: Some(570),
+                    end: Some(630),
+                    repeat: r,
+                    ..Default::default()
+                };
+                let d0 = series_start(&e);
+                let rule = Rule::parse(&rule_of(r, d0)).unwrap();
+                let want: Vec<i64> = (first..=to).filter(|d| occurs(first, r, *d)).collect();
+                assert_eq!(
+                    rule.expand(d0, d0, to),
+                    want,
+                    "{r:?} {}",
+                    crate::work::iso(first)
+                );
+            }
+        }
+        // A Saturday, every weekday: from the Monday.
+        let mut e = Event {
+            day: days(2026, 12, 26),
+            end_day: days(2026, 12, 26),
+            start: Some(570),
+            end: Some(630),
+            repeat: Repeat::Weekdays,
+            ..Default::default()
+        };
+        let g = graph_series(&e, "Europe/Paris");
+        assert_eq!(g["start"]["dateTime"], "2026-12-28T09:30:00");
+        assert_eq!(g["start"]["timeZone"], "Europe/Paris");
+        assert_eq!(g["recurrence"]["range"]["startDate"], "2026-12-28");
+        assert_eq!(g["recurrence"]["pattern"]["daysOfWeek"][4], "friday");
+        e.repeat = Repeat::Monthly;
+        e.day = days(2027, 1, 31);
+        e.end_day = e.day + 1;
+        (e.start, e.end) = (None, None);
+        let g = graph_series(&e, "Europe/Paris");
+        assert_eq!(g["recurrence"]["pattern"]["dayOfMonth"], 31);
+        assert_eq!(g["end"]["dateTime"], "2027-02-02T00:00:00");
+        let g = google_series(&e, "Europe/Paris");
+        assert_eq!(g["start"], serde_json::json!({ "date": "2027-01-31" }));
+        assert_eq!(g["end"], serde_json::json!({ "date": "2027-02-02" }));
+        assert_eq!(
+            g["recurrence"][0],
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"
+        );
+        e.repeat = Repeat::Never;
+        assert!(graph_series(&e, "UTC")["recurrence"].is_null());
+        assert_eq!(
+            google_series(&e, "UTC")["recurrence"],
+            serde_json::json!([])
+        );
+    }
 
     #[test]
     fn reads_outlook_publish() {
