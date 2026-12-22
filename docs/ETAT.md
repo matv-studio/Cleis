@@ -1,16 +1,17 @@
 # Cleis — état
 
-## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-313)
-0.5.7 et Seamline 0.5.9 installées. Fait : boîte reconnectée (D-309), fenêtre « Moving local
-data » retirée, couleurs d'étiquettes, sous-dossiers de contacts Outlook, plus de Stack dans
-Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310), retours sur le
-Stack et les Contacts (D-311). Seamline pris par
-`rev` : passer à l'étiquette `v0.5.10` à la version. Audit fait (D-312, `docs/AUDIT-2026-12-22.md`) et ses sept
-points réglés (D-313). Build des deux applis demandé par l'utilisateur à la fin de l'audit
-(16:30) : Seamline 0.5.10, puis Cleis 0.5.8.
-À vérifier en vrai : événements répétés sur un compte Microsoft et un compte Google (seulement
-contre de faux comptes ici), vue web et code du Mac.
-Notes : `docs/notes/v0.5.8.md`.
+## 22/12/2026, soir — 0.5.8 construite (Seamline 0.5.10, D-307 à D-313)
+Brouillons des deux versions sur GitHub, l'utilisateur publie. Essais Linux, Windows et Mac verts.
+Ordre d'installation : serveur en 0.5.10, puis tous les ordinateurs en 0.5.8 (les événements
+répétés ne partent en séries qu'à partir de là, `outlook::series_on`).
+Contenu : boîte reconnectée (D-309), fenêtre « Moving local data » retirée, plus de Stack dans
+Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310), retours sur le Stack
+et les Contacts (D-311), audit (D-312, `docs/AUDIT-2026-12-22.md`) et ses suites (D-313).
+À vérifier en vrai :
+- événements répétés sur un compte Microsoft et un compte Google (ici, seulement de faux comptes) ;
+- pages HTML par-dessus lesquelles passe un menu (Windows, Mac) ; fermeture sur Mac (⌘Q) avec un
+  changement non envoyé ;
+- la boîte de l'organisation à reconnecter une fois ; doubles à nettoyer par Merge & fix.
 
 ## 21/12/2026, soir — 0.5.6 puis 0.5.7 (Seamline 0.5.9)
 - 0.5.6 : Settings › Logs (D-304), espaces non réservés à tous et espaces par sorte (D-305,
