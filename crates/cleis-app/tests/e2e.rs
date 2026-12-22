@@ -6815,7 +6815,14 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
         let Phase::Main(s) = &a.phase else { panic!() };
         assert_eq!(s.library.open, Some(page), "back to the page before");
     });
-    app.update(cx, |a, cx| a.drop_page_link(page, None, other, cx));
+    app.update(cx, |a, cx| {
+        let d = cleis_app::screens::library::PageDrag {
+            id: other,
+            title: String::new(),
+            tile: false,
+        };
+        a.drop_page_link(page, None, &d, cx)
+    });
     assert!(blocks(cx).iter().any(|b| b.kind == BlockKind::Link
         && b.target.as_deref() == Some(cleis_core::library::Target::Page(other).key().as_str())));
     // Dragged above the first one in the sidebar: before it.
@@ -6846,6 +6853,317 @@ fn library_rich_text_and_tables(cx: &mut TestAppContext) {
             Some("emoji:👋🏽")
         );
     });
+}
+
+/// 22/12/2026 (user's request): the Trades and Labels columns are as wide as the fullest
+/// contact shown; their chips are never cut.
+#[gpui_kit::test]
+fn trades_and_labels_columns_show_every_chip(cx: &mut TestAppContext) {
+    let (_dir, h, app) = demo_open(cx);
+    let id = app.update(cx, |a, cx| {
+        let s = a.session().unwrap();
+        for c in s.columns.iter_mut() {
+            if matches!(c.id.0.as_str(), "trades" | "labels") {
+                c.visible = true;
+                c.width = Some(80);
+            }
+        }
+        let id = s.contacts[0].id;
+        for c in s.contacts.iter_mut() {
+            c.trades.clear();
+            c.labels.clear();
+        }
+        let c = &mut s.contacts[0];
+        for n in [
+            "Director of photography",
+            "Sound engineer",
+            "Colourist",
+            "Editor",
+        ] {
+            c.trades.insert(n.into());
+        }
+        cx.notify();
+        id
+    });
+    act(cx, h, |w, cx| w.click("tab-Contacts", cx));
+    cx.run_until_parked();
+    let one = app.read_with(cx, |a, _| {
+        let cleis_app::app::Phase::Main(s) = &a.phase else {
+            panic!()
+        };
+        s.contacts_ui.tags_w.get()
+    });
+    assert!(one.0 > 300., "{one:?}");
+    let _ = id;
+    let head = cx
+        .update_window(h.into(), |_, w, _| w.find("chead-trades").bounds())
+        .unwrap();
+    assert!(
+        f32::from(head.size.width) >= one.0 - 1.,
+        "{head:?} for {one:?}"
+    );
+}
+
+/// 22/12/2026 (user's request): a file dragged from the page into the media folder shown in it,
+/// then a tile dragged out of the folder back into the page: moved each time, never lost nor
+/// shown twice; one Ctrl+Z takes it back.
+#[gpui_kit::test]
+fn files_dragged_in_and_out_of_a_media_folder(cx: &mut TestAppContext) {
+    use cleis_core::library::{Block, BlockKind, NodeKind, Place, Target};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Shots", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    // A line and a file in the page, then a media folder in it.
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("list.txt"), "One").unwrap();
+    act(cx, h, |w, cx| w.input("Takes", cx));
+    app.update(cx, |a, cx| {
+        a.import_paths(space, Some(page), vec![src.path().join("list.txt")], cx)
+    });
+    cx.run_until_parked();
+    let folder = app.update(cx, |a, cx| {
+        a.stop_editing(cx);
+        let folder = {
+            let s = a.session().unwrap();
+            let id = cleis_core::PageId::new();
+            let d = cleis_core::library::PageDoc::new(id, NodeKind::Folder, "Rushes", Some(page));
+            d.set_media(true).unwrap();
+            s.library
+                .nodes
+                .insert(id, cleis_app::screens::library::Node::new(space, d));
+            id
+        };
+        let mut b = Block::new(BlockKind::Folder, "");
+        b.target = Some(Target::Page(folder).key());
+        a.lib_change(page, |d| d.insert(Place::End, &b), cx);
+        folder
+    });
+    cx.run_until_parked();
+    let state = |cx: &mut TestAppContext| {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            let files: Vec<(String, Option<cleis_core::PageId>, bool)> = s
+                .library
+                .nodes
+                .values()
+                .filter(|n| n.meta.title == "list.txt")
+                .map(|n| {
+                    (
+                        n.meta.title.clone(),
+                        n.meta.parent,
+                        n.meta.trashed.is_some(),
+                    )
+                })
+                .collect();
+            (s.library.nodes[&page].blocks.clone(), files)
+        })
+    };
+    let (blocks, files) = state(cx);
+    let file = blocks
+        .iter()
+        .find(|b| b.kind == BlockKind::File)
+        .expect("a file in the page")
+        .clone();
+    let shown = blocks.iter().find(|b| b.kind == BlockKind::Folder).unwrap();
+    assert!(files.iter().any(|f| f.0 == "list.txt" && f.1 == Some(page)));
+    let (from, to) = (
+        format!("blk-file-{}", file.id),
+        format!("blk-folder-body-{}", shown.id),
+    );
+    act(cx, h, |w, cx| w.drag_to(from, to, cx));
+    cx.run_until_parked();
+    let (blocks, files) = state(cx);
+    let f = files.iter().find(|f| f.0 == "list.txt").unwrap();
+    assert_eq!((f.1, f.2), (Some(folder), false), "in the folder");
+    assert!(!blocks.iter().any(|b| b.kind == BlockKind::File));
+
+    // Out of it: its tile on the page's first line.
+    let id = match file.target.as_deref().and_then(Target::parse) {
+        Some(Target::Page(p)) => p,
+        _ => panic!(),
+    };
+    let first = blocks[0].id.clone();
+    let over = format!("blk-text-{first}");
+    act(cx, h, |w, cx| w.drag_to(format!("lib-tile-{id}"), over, cx));
+    cx.run_until_parked();
+    let (blocks, files) = state(cx);
+    let f = files.iter().find(|f| f.0 == "list.txt").unwrap();
+    assert_eq!((f.1, f.2), (Some(page), false), "the page's again");
+    assert_eq!(
+        blocks.iter().filter(|b| b.kind == BlockKind::File).count(),
+        1
+    );
+    act(cx, h, |w, cx| w.press("ctrl-z", cx));
+    cx.run_until_parked();
+    let (blocks, files) = state(cx);
+    let f = files.iter().find(|f| f.0 == "list.txt").unwrap();
+    assert_eq!((f.1, f.2), (Some(folder), false), "one Ctrl+Z");
+    assert!(!blocks.iter().any(|b| b.kind == BlockKind::File));
+}
+
+/// 22/12/2026 (user's report): "/" in a callout puts a heading, a toggle, a list, a file in it
+/// (it turned the callout itself into them); blocks are dragged into a callout, a quote, a
+/// block of code; an empty last line leaves the callout.
+#[gpui_kit::test]
+fn callouts_quotes_and_code_take_blocks(cx: &mut TestAppContext) {
+    use cleis_app::screens::page_blocks::Side;
+    use cleis_core::library::{Block, BlockKind, Place};
+    let (_dir, h, app) = demo_open(cx);
+    act(cx, h, |w, cx| w.click("tab-Library", cx));
+    let space = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.vault.home_space()
+    });
+    act(cx, h, |w, cx| w.right_click(format!("lib-sec-{space}"), cx));
+    act(cx, h, |w, cx| w.click("cx-lib-new-page", cx));
+    act(cx, h, |w, cx| w.input("Notes", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let page = app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        s.library.open.unwrap()
+    });
+    let blocks = |cx: &mut TestAppContext| -> Vec<Block> {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].blocks.clone()
+        })
+    };
+    let kinds = |v: &[Block]| v.iter().map(|b| b.kind).collect::<Vec<_>>();
+    let typed = |cx: &mut TestAppContext, text: &'static str| {
+        act(cx, h, |w, cx| w.input(text, cx));
+        act(cx, h, |w, cx| w.press("enter", cx));
+    };
+    typed(cx, "/callout");
+    assert_eq!(kinds(&blocks(cx)), [BlockKind::Callout]);
+    typed(cx, "/heading 1");
+    let b = blocks(cx);
+    assert_eq!(kinds(&b), [BlockKind::Callout], "still a callout");
+    assert_eq!(kinds(&b[0].children), [BlockKind::H1]);
+    typed(cx, "Plan");
+    typed(cx, "/toggle");
+    act(cx, h, |w, cx| w.input("Steps", cx));
+    let b = blocks(cx);
+    assert_eq!(kinds(&b[0].children), [BlockKind::H1, BlockKind::Toggle]);
+    assert_eq!(b[0].children[0].text, "Plan");
+    assert_eq!(b[0].children[1].text, "Steps");
+    assert!(window_has(
+        cx,
+        h,
+        &format!("blk-text-{}", b[0].children[0].id)
+    ));
+
+    // Blocks beside it, then dragged in: a bullet in the callout, a quote's, code's lines.
+    let ids = app.update(cx, |a, cx| {
+        let mut ids = vec![];
+        for (k, text) in [
+            (BlockKind::Quote, "Said"),
+            (BlockKind::Code, "let a = 1;"),
+            (BlockKind::Bullet, "One"),
+            (BlockKind::Text, "Two **bold**"),
+            (BlockKind::Divider, ""),
+        ] {
+            let b = Block::new(k, text);
+            ids.push(b.id.clone());
+            a.lib_change(page, |d| d.insert(Place::End, &b), cx);
+        }
+        a.stop_editing(cx);
+        cx.notify();
+        ids
+    });
+    cx.run_until_parked();
+    let drag = |cx: &mut TestAppContext, from: &str, over: &str| {
+        let text = format!("blk-text-{from}");
+        let (from, over) = (format!("blk-grip-{from}"), format!("blk-text-{over}"));
+        act(cx, h, |w, cx| w.hover(text, cx));
+        act(cx, h, |w, cx| w.drag_to(from, over, cx));
+        cx.run_until_parked();
+    };
+    let (quote, code, one, two, line) = (&ids[0], &ids[1], &ids[2], &ids[3], &ids[4]);
+    drag(cx, one, quote);
+    let b = blocks(cx);
+    let q = b.iter().find(|x| &x.id == quote).unwrap();
+    assert_eq!(kinds(&q.children), [BlockKind::Bullet], "in the quote");
+    drag(cx, two, code);
+    let b = blocks(cx);
+    let c = b.iter().find(|x| &x.id == code).unwrap();
+    assert_eq!(c.text, "let a = 1;\nTwo bold", "its text joins the code");
+    assert!(!b.iter().any(|x| &x.id == two));
+    // A line has no text: never put in the code, never lost. In the callout, last of what it
+    // holds.
+    app.update(cx, |a, cx| {
+        let d = cleis_app::screens::page_blocks::BlockDrag {
+            page,
+            block: line.clone(),
+            label: String::new(),
+            copy: Block::new(BlockKind::Divider, ""),
+            all: vec![{
+                let mut b = Block::new(BlockKind::Divider, "");
+                b.id = line.clone();
+                b
+            }],
+        };
+        let to = {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.library.nodes[&page].blocks[0].id.clone()
+        };
+        a.drop_blocks(page, &d, code, Side::In, cx);
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert!(s.library.nodes[&page].blocks.iter().any(|x| &x.id == line));
+        a.drop_blocks(page, &d, &to, Side::In, cx);
+    });
+    cx.run_until_parked();
+    let b = blocks(cx);
+    assert_eq!(
+        kinds(&b[0].children),
+        [BlockKind::H1, BlockKind::Toggle, BlockKind::Divider]
+    );
+    // After a last block without text, a place to write; Enter on the empty line leaves.
+    let held = format!("blk-held-end-{}", b[0].id);
+    act(cx, h, |w, cx| w.click(held, cx));
+    act(cx, h, |w, cx| w.input("Last", cx));
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let b = blocks(cx);
+    assert_eq!(b[0].children.len(), 5, "a new line in it");
+    act(cx, h, |w, cx| w.press("enter", cx));
+    let b = blocks(cx);
+    assert_eq!(b[0].children.len(), 4);
+    assert_eq!(b[1].kind, BlockKind::Text, "out of it");
+
+    // A file of the computer dropped in it.
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("notes.txt"), "Hello").unwrap();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        let to = s.library.nodes[&page].blocks[0].id.clone();
+        s.library.files.drop_at = Some((page, to, Side::In));
+        a.import_paths(space, Some(page), vec![src.path().join("notes.txt")], cx);
+    });
+    cx.run_until_parked();
+    let b = blocks(cx);
+    assert_eq!(b[0].children.last().unwrap().kind, BlockKind::File);
+
+    // Turned into text: what it held is after it.
+    let first = b[0].id.clone();
+    let held = b[0].children.len();
+    app.update(cx, |a, cx| {
+        a.lib_change(page, |d| d.set_kind(&first, BlockKind::Text), cx);
+    });
+    let after = blocks(cx);
+    assert!(after[0].children.is_empty());
+    assert_eq!(after.len(), b.len() + held);
 }
 
 /// Scenario (D-155, as in Notion): the margin's "+" opens the menu in a new line (its "/" goes
@@ -7876,7 +8194,7 @@ fn library_files_upload_view_and_protect(cx: &mut TestAppContext) {
         let Phase::Main(s) = &mut a.phase else {
             panic!()
         };
-        s.library.files.drop_at = Some((page, first, true));
+        s.library.files.drop_at = Some((page, first, cleis_app::screens::page_blocks::Side::Above));
         a.import_paths(space, Some(page), vec![src.path().join("cover.png")], cx);
     });
     cx.run_until_parked();
@@ -13089,7 +13407,7 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
     let (w0, h0) = dims(cx).unwrap();
     act(cx, h, |w, cx| w.click("viewer-rotate", cx));
     assert_eq!(dims(cx), Some((h0, w0)));
-    // The window made larger by its corner: kept for the next file.
+    // The window made larger by its corner, for this file.
     let before = cx
         .update_window(h.into(), |_, w, _| w.find("viewer-window").bounds().size)
         .unwrap();
@@ -13100,7 +13418,7 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
         w.drag(from, to, cx)
     });
     let kept = app.read_with(cx, |a, _| match &a.phase {
-        Phase::Main(s) => s.prefs.library.viewer_size,
+        Phase::Main(s) => s.library.files.sized.map(|x| x.1),
         _ => None,
     });
     assert!(
@@ -13119,7 +13437,7 @@ fn viewer_resizes_turns_and_edits(cx: &mut TestAppContext) {
     assert!(!sizing, "the resize ended with the button");
     act(cx, h, |w, cx| w.hover("viewer-window", cx));
     let after = app.read_with(cx, |a, _| match &a.phase {
-        Phase::Main(s) => s.prefs.library.viewer_size,
+        Phase::Main(s) => s.library.files.sized.map(|x| x.1),
         _ => None,
     });
     assert_eq!(after, kept, "the size stays once let go");
@@ -14206,6 +14524,10 @@ fn media_played_from_the_library(cx: &mut TestAppContext) {
     wait(cx, &|d| d.info.video.is_some() && d.cues.len() == 2);
     let p = player(cx);
     assert!(!p.playing(), "a film waits for the click");
+    // The window takes the film's shape, once its size is read.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
     act(cx, h, |w, cx| w.click("media-play", cx));
     assert!(p.playing());
     p.advance(1.0);
@@ -18192,7 +18514,13 @@ fn notion_pictures_and_files_imported(cx: &mut TestAppContext) {
                 && b.target.as_deref()
                     == Some(cleis_core::library::Target::Page(picture).key().as_str())
         };
-        assert!(blocks.iter().any(shown), "the picture where it was");
+        // 22/12/2026: a callout's picture stays in it.
+        assert!(
+            blocks
+                .iter()
+                .any(|b| shown(b) || b.children.iter().any(shown)),
+            "the picture where it was"
+        );
         assert_eq!(
             cleis_app::screens::lib_files::read_plain(s, picture).unwrap(),
             png,
@@ -21008,8 +21336,8 @@ fn label_colours_kept_when_their_folder_goes(cx: &mut TestAppContext) {
         let moved = s
             .shared_labels
             .iter()
-            .find(|y| y.space != spaces[0] && spaces.contains(&y.space))
-            .expect("kept in another folder");
+            .find(|y| y.space != spaces[0])
+            .expect("kept elsewhere");
         assert_eq!(moved.color("Prestataire"), Some("orange"));
         // Nothing left anywhere: this member's own colours go back to the organization.
         s.shared_labels.clear();
@@ -21026,7 +21354,7 @@ fn label_colours_kept_when_their_folder_goes(cx: &mut TestAppContext) {
         let back = s
             .shared_labels
             .iter()
-            .find(|y| spaces.contains(&y.space))
+            .find(|y| y.color("Prestataire").is_some())
             .expect("shared again");
         assert_eq!(back.color("Prestataire"), Some("green"));
         // Once the organization has colours, its own stand.

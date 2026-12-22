@@ -354,9 +354,7 @@ fn step_file(s: &Session, st: &ImportState, t: &Tokens, cx: &mut Context<CleisAp
 fn tip(
     text: &'static str,
 ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
-    move |window, cx| {
-        gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr_dynamic(text)).build(window, cx)
-    }
+    move |window, cx| crate::ui::tooltip(crate::i18n::tr_dynamic(text), window, cx)
 }
 
 fn step_columns(s: &Session, l: &Loaded, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {

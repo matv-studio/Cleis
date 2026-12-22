@@ -49,8 +49,9 @@ pub fn render(
         app.ensure_part_unlock(window, cx);
     }
     app.ensure_viewer_code(window, cx);
-    app.ensure_viewer_web(window, cx);
-    app.ensure_inline_web(window, cx);
+    crate::ui::edges_off(
+        matches!(&app.phase, crate::app::Phase::Main(s) if s.library.files.viewer.is_some()),
+    );
     app.ensure_deck(window, cx);
     app.ensure_media(window, cx);
     app.ensure_strip(window);
@@ -539,6 +540,8 @@ pub fn render(
                                 div().child(
                                     div()
                                         .id("toast")
+                                        .relative()
+                                        .child(crate::ui::cover())
                                         .flex()
                                         .items_center()
                                         .gap(px(8.))
@@ -603,6 +606,7 @@ pub fn render(
                     )
                 }),
         )
+        .child(super::code_view::follow_webs(cx))
         .child(topbar(s, update_button, &t, window, cx))
         .when_some(s.confirm.as_ref(), |d, c| {
             d.child(crate::ui::dialog_in(
@@ -1002,7 +1006,7 @@ fn topbar(
     .tooltip({
         let k = super::ctx::keys(&s.prefs.app_key("lock"));
         let text: SharedString = crate::trf!("Lock ({})", k).into();
-        move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+        move |window, cx| crate::ui::tooltip(text.clone(), window, cx)
     })
     .on_click(cx.listener(|this, _, window, cx| this.lock_by(true, window, cx)))
     .test_support();
@@ -1180,9 +1184,7 @@ fn sync_status(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Into
         .text_size(TEXT_SM)
         .text_color(t.text_muted)
         .cursor_pointer()
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip_text.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::ui::tooltip(tip_text.clone(), window, cx))
         // A target large enough to point at, the dot in its middle.
         .child(
             div()
@@ -1813,10 +1815,7 @@ fn row_cell(
                 )
                 .child(
                     cell_button(format!("cu-{id}"), t, "copy")
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tr("Copy username"))
-                                .build(window, cx)
-                        })
+                        .tooltip(|window, cx| crate::ui::tooltip(tr("Copy username"), window, cx))
                         .when(!selected, |d| {
                             d.invisible().group_hover("row", |s| s.visible())
                         })
@@ -1840,10 +1839,7 @@ fn row_cell(
                 div()
                     .id(SharedString::from(format!("sign-{id}")))
                     .child(sign_in_chip(t, &l))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
-                            .build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::ui::tooltip(tip_text.clone(), window, cx))
                     .test_support(),
             )
             .into_any_element()
@@ -1862,10 +1858,7 @@ fn row_cell(
             )
             .child(
                 cell_button(format!("cp-{id}"), t, "copy")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Copy password"))
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Copy password"), window, cx))
                     .when(!selected, |d| {
                         d.invisible().group_hover("row", |s| s.visible())
                     })
@@ -1912,8 +1905,7 @@ fn row_cell(
                     .child(
                         cell_button(format!("ow-{id}"), t, "external")
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
-                                    .build(window, cx)
+                                crate::ui::tooltip(tip_text.clone(), window, cx)
                             })
                             .when(!selected, |d| {
                                 d.invisible().group_hover("row", |s| s.visible())

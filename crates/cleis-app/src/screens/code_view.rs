@@ -7,7 +7,7 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Entity, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, Bounds, Context, Entity, Pixels, SharedString, Window, div, px};
 
 use super::lib_files::{Content, FileEdit, Viewer};
 use crate::app::{CleisApp, Session};
@@ -250,8 +250,79 @@ pub struct WebPage {
     pub page: cleis_webview::Page,
     pub place: cleis_webview::Place,
     pub shown: bool,
-    /// The part in sight when the page is partly scrolled out (`Page::clip`).
+    /// The part in sight when the page is partly scrolled out, and what of Cleis is over it
+    /// (`Page::clip`).
     pub part: Option<cleis_webview::Place>,
+    pub holes: Vec<cleis_webview::Place>,
+}
+
+impl WebPage {
+    /// What of Cleis floats over it is cut out of it; hidden where that is not possible (Mac),
+    /// or when nothing of it would be left.
+    fn under(&mut self, part: Option<cleis_webview::Place>, covers: &[Bounds<Pixels>]) -> bool {
+        let holes = holes(self.place, covers);
+        let clear = holes.is_empty()
+            || cleis_webview::clips()
+                && !holes.iter().any(|h| {
+                    h.x <= 0. && h.y <= 0. && h.x + h.w >= self.place.w && h.y + h.h >= self.place.h
+                });
+        if clear && (self.part != part || self.holes != holes) {
+            self.page.clip(part, &holes);
+            self.part = part;
+            self.holes = holes;
+        }
+        clear
+    }
+}
+
+/// The parts of `place` that `covers` lie over, from its own top-left.
+pub fn holes(place: cleis_webview::Place, covers: &[Bounds<Pixels>]) -> Vec<cleis_webview::Place> {
+    covers
+        .iter()
+        .map(|b| cleis_webview::Place {
+            x: f32::from(b.origin.x) - place.x,
+            y: f32::from(b.origin.y) - place.y,
+            w: f32::from(b.size.width),
+            h: f32::from(b.size.height),
+        })
+        .filter(|h| h.x < place.w && h.y < place.h && h.x + h.w > 0. && h.y + h.h > 0.)
+        .collect()
+}
+
+/// Drawn last in the window: once it is on screen, the web views take their places, cut where
+/// something of Cleis is over them (its places are known only then), and a click anywhere in
+/// Cleis takes the keyboard back from them.
+pub fn follow_webs(cx: &mut Context<CleisApp>) -> impl IntoElement {
+    let app = cx.entity().downgrade();
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |_, _, window, cx| {
+            let click = app.clone();
+            window.on_mouse_event(move |_: &gpui_kit::MouseDownEvent, phase, _, cx| {
+                if phase == gpui_kit::DispatchPhase::Capture {
+                    click
+                        .update(cx, |this, cx| this.webs_leave_keyboard(cx))
+                        .ok();
+                }
+            });
+            let app = app.clone();
+            window.defer(cx, move |window, cx| {
+                app.update(cx, |this, cx| {
+                    let covers = crate::ui::take_covers(window);
+                    if let Some(s) = this.session()
+                        && s.library.files.web_parent.is_none()
+                    {
+                        s.library.files.web_parent = cleis_webview::Parent::of(window);
+                    }
+                    this.ensure_viewer_web(&covers, window, cx);
+                    this.ensure_inline_web(&covers, window, cx);
+                })
+                .ok();
+            });
+        },
+    )
+    .absolute()
+    .size(px(0.))
 }
 
 /// The web view takes this page: a system with one, a page it can hold, not refused before.
@@ -278,7 +349,33 @@ pub fn web_body(s: &Session, t: &Tokens) -> AnyElement {
 impl CleisApp {
     /// The web view follows the viewer: made over it (it needs the window), moved with it,
     /// hidden under a menu or a dialog (it is drawn above the window), gone with it.
-    pub fn ensure_viewer_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The keyboard back to Cleis, out of the pages shown (Windows and the Mac give it to a page
+    /// clicked and leave it there). In a task: the system answers at once, from inside the
+    /// click being handled.
+    pub fn webs_leave_keyboard(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.library.files.web.is_none() && s.library.files.inline_webs.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |this, _| {
+                let Some(s) = this.session() else { return };
+                let f = &s.library.files;
+                if let Some(w) = f.web.as_ref().or_else(|| f.inline_webs.values().next()) {
+                    w.page.leave_keyboard();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn ensure_viewer_web(
+        &mut self,
+        covers: &[Bounds<Pixels>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dark = crate::theme::tokens(cx).mode == Mode::Dark;
         let Some(s) = self.session() else { return };
         let drawn = s.library.files.web_drawn.replace(false);
@@ -302,7 +399,15 @@ impl CleisApp {
                 _ => None,
             });
         let Some((file, html)) = html else {
-            s.library.files.web = None;
+            if let Some(w) = s
+                .library
+                .files
+                .web
+                .take()
+                .filter(|_| window.is_window_active())
+            {
+                w.page.leave_keyboard();
+            }
             s.library.files.web_making = None;
             return;
         };
@@ -316,7 +421,6 @@ impl CleisApp {
             w: f32::from(b.size.width),
             h: f32::from(b.size.height),
         };
-        let covered = super::ctx::menu_open(s) || s.confirm.is_some();
         if s.library.files.web.as_ref().is_some_and(|w| w.file != file) {
             s.library.files.web = None;
         }
@@ -356,6 +460,7 @@ impl CleisApp {
                                 place,
                                 shown: true,
                                 part: None,
+                                holes: vec![],
                             })
                         }
                         Ok(_) => {}
@@ -377,9 +482,10 @@ impl CleisApp {
                 w.place = place;
                 w.page.place(place);
             }
-            if w.shown == covered {
-                w.shown = !covered;
-                w.page.show(!covered);
+            let show = w.under(None, covers);
+            if w.shown != show {
+                w.shown = show;
+                w.page.show(show);
             }
         }
     }
@@ -388,24 +494,36 @@ impl CleisApp {
 impl CleisApp {
     /// 14/12/2026: the HTML preview windows of the page shown follow their web view: made
     /// over the window's page part once it is whole in the page (a task, D-222), placed again
-    /// at each drawing, hidden while cut by the scrolling, under a menu, a dialog or the
-    /// viewer, gone with the window. The page's scrolling draws again (`on_scroll`).
-    pub fn ensure_inline_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// after each drawing, cut by the scrolling and under what of Cleis is over it (`covers`),
+    /// hidden under the viewer or while something is dragged, gone with the window. The page's
+    /// scrolling draws again (`on_scroll`).
+    pub fn ensure_inline_web(
+        &mut self,
+        covers: &[Bounds<Pixels>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dark = crate::theme::tokens(cx).mode == Mode::Dark;
         let Some(s) = self.session() else { return };
         let drawn: std::collections::HashMap<_, _> =
             std::mem::take(&mut *s.library.files.inline_places.borrow_mut());
-        s.library
-            .files
-            .inline_webs
-            .retain(|k, w| drawn.get(k).is_some_and(|(f, _)| *f == w.file));
+        let active = window.is_window_active();
+        s.library.files.inline_webs.retain(|k, w| {
+            let stays = drawn.get(k).is_some_and(|(f, _)| *f == w.file);
+            // Gone with the keyboard, nothing could be written in the next page.
+            if !stays && active {
+                w.page.leave_keyboard();
+            }
+            stays
+        });
         if drawn.is_empty() {
             return;
         }
         let view = s.library.page_scroll.bounds();
-        let covered = super::ctx::menu_open(s)
-            || s.confirm.is_some()
-            || s.library.files.viewer.is_some()
+        let covered = s.library.files.viewer.is_some()
+            // Where a dragged block or file would land is drawn in the page.
+            || s.library.block_drop.is_some()
+            || s.library.files.drop_at.is_some()
             || s.library.files.closing.is_some()
             || s.tab != crate::app::Tab::Library;
         // A side handle of the window stays Cleis' own (10 px at its left and right).
@@ -443,10 +561,7 @@ impl CleisApp {
                     w.place = place;
                     w.page.place(place);
                 }
-                if w.part != part {
-                    w.part = part;
-                    w.page.clip(part);
-                }
+                let show = w.under(part, covers) && show;
                 if w.shown != show {
                     w.shown = show;
                     w.page.show(show);
@@ -489,6 +604,7 @@ impl CleisApp {
                                     place,
                                     shown: true,
                                     part: None,
+                                    holes: vec![],
                                 },
                             );
                         }
@@ -588,6 +704,27 @@ pub fn preview(id: &str, kind: Rendering, text: &str, k: f32, t: &Tokens) -> Any
             ),
         )
         .test_support()
+        .into_any_element()
+}
+
+/// The same as a small picture (22/12/2026: a tile, a thumbnail): the page as it is, shrunk
+/// with its margins; it takes neither the wheel nor the clicks, which are the tile's.
+pub fn preview_small(id: &str, kind: Rendering, text: &str, k: f32, t: &Tokens) -> AnyElement {
+    let view = match kind {
+        Rendering::Html => {
+            TextView::html(SharedString::from(format!("{id}-html")), text.to_owned())
+        }
+        _ => TextView::markdown(SharedString::from(format!("{id}-md")), text.to_owned()),
+    }
+    .selectable(false);
+    div()
+        .size_full()
+        .overflow_hidden()
+        .px(px(32. * k))
+        .py(px(24. * k))
+        .text_size(px((14.5 * k).max(4.)))
+        .text_color(t.text)
+        .child(view)
         .into_any_element()
 }
 
@@ -801,4 +938,28 @@ pub fn tools(
         );
     }
     out
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::holes;
+    use gpui_kit::{Bounds, point, px, size};
+
+    /// 22/12/2026: a menu beside, over the edge of, or away from an HTML page: only what lies
+    /// over it is cut out, from the page's own corner.
+    #[test]
+    fn what_floats_over_a_page_is_cut_out_of_it() {
+        let page = cleis_webview::Place {
+            x: 100.,
+            y: 50.,
+            w: 400.,
+            h: 300.,
+        };
+        let at = |x: f32, y: f32| Bounds::new(point(px(x), px(y)), size(px(120.), px(200.)));
+        let h = holes(page, &[at(40., 80.), at(600., 80.), at(450., 340.)]);
+        assert_eq!(h.len(), 2);
+        assert_eq!((h[0].x, h[0].y), (-60., 30.));
+        assert_eq!((h[1].x, h[1].y), (350., 290.));
+        assert!(holes(page, &[]).is_empty());
+    }
 }

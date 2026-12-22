@@ -136,10 +136,7 @@ pub fn top_button(app: &CleisApp, t: &Tokens, cx: &mut Context<CleisApp>) -> Opt
             .no_drag()
             .child(icon("download", 16., t.text_muted))
             .child(crate::trf!("Version {}", r.version))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tr("Install the new version"))
-                    .build(window, cx)
-            })
+            .tooltip(|window, cx| crate::ui::tooltip(tr("Install the new version"), window, cx))
             .on_click(cx.listener(|this, _, _, cx| this.open_update(cx)))
             .test_support()
             .into_any_element(),

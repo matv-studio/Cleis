@@ -3,7 +3,8 @@
 ## 22/12/2026 — 0.5.8 en préparation (Seamline 0.5.10, D-307 à D-310)
 0.5.7 et Seamline 0.5.9 installées. Fait : boîte reconnectée (D-309), fenêtre « Moving local
 data » retirée, couleurs d'étiquettes, sous-dossiers de contacts Outlook, plus de Stack dans
-Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310). Seamline pris par
+Spaces (D-308), tout ce qui est à l'organisation tenu par le serveur (D-310), retours sur le
+Stack et les Contacts (D-311). Seamline pris par
 `rev` : passer à l'étiquette `v0.5.10` à la version. **Ni étiquette ni build avant l'accord de
 l'utilisateur : un audit de Cleis et Seamline d'abord.** Notes : `docs/notes/v0.5.8.md`.
 

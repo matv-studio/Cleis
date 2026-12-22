@@ -1363,7 +1363,7 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
             continue;
         }
         // Callout: <aside> … </aside>; its icon on its first line, its text, then what it
-        // holds that a callout cannot (a picture, a toggle) after it (10/12/2026).
+        // holds (a list, a picture, a toggle), in it (22/12/2026).
         if t.starts_with("<aside>") {
             flush(&mut para, &mut out);
             let mut body: Vec<String> = vec![t.trim_start_matches("<aside>").to_owned()];
@@ -1406,8 +1406,8 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
             // An icon at the start of the first line (`💡 Ask first`) is taken above.
             b.icon = icon;
             b.text = text;
+            b.children = inner;
             out.push(b);
-            out.extend(inner);
             continue;
         }
         // A file of the export (a picture, a script), its alt text possibly over several lines.
@@ -1465,17 +1465,33 @@ fn parse_blocks_with(lines: &[&str], apart: bool) -> Vec<Block> {
         }
         if let Some(r) = t.strip_prefix('>') {
             flush(&mut para, &mut out);
+            let bare = |l: &str| l.strip_prefix(' ').unwrap_or(l).trim_end().to_owned();
             let mut q = vec![r.trim().to_owned()];
+            // As they are, for what the quote holds (22/12/2026): a list, a heading, code.
+            let mut raw = vec![bare(r)];
             let mut j = i + 1;
             while j < lines.len() {
                 let n = lines[j].trim();
                 if n.is_empty() || n == ">" {
                     break;
                 }
-                q.push(n.strip_prefix('>').unwrap_or(n).trim().to_owned());
+                let l = n.strip_prefix('>').unwrap_or(n);
+                q.push(l.trim().to_owned());
+                raw.push(bare(l));
                 j += 1;
             }
-            out.push(Block::new(BlockKind::Quote, &inline_of(&q.join("\n"))));
+            let refs: Vec<&str> = raw.iter().map(String::as_str).collect();
+            let mut inner = parse_blocks_with(&refs, false);
+            if inner.iter().all(|x| x.kind == BlockKind::Text) {
+                out.push(Block::new(BlockKind::Quote, &inline_of(&q.join("\n"))));
+            } else {
+                let mut b = Block::new(BlockKind::Quote, "");
+                if inner[0].kind == BlockKind::Text {
+                    b.text = inner.remove(0).text;
+                }
+                b.children = inner;
+                out.push(b);
+            }
             i = j;
             continue;
         }
@@ -1789,17 +1805,16 @@ mod tests {
         let kinds: Vec<BlockKind> = b.iter().map(|x| x.kind).collect();
         assert_eq!(kinds[0], BlockKind::Callout);
         assert_eq!(b[0].icon.as_deref(), Some("🧭"));
-        assert_eq!(kinds[1], BlockKind::Bullet, "the callout's list after it");
-        assert_eq!(kinds[2], BlockKind::H3);
-        assert_eq!(kinds[3], BlockKind::File);
-        assert_eq!(b[3].target.as_deref(), Some("notion:image.png"));
-        assert_eq!(kinds[4], BlockKind::Text, "the caption");
-        assert_eq!(kinds[5], BlockKind::Callout);
-        assert_eq!(b[5].icon.as_deref(), Some("0️⃣"));
-        assert_eq!(
-            kinds[6],
-            BlockKind::File,
-            "the picture of the callout after it"
+        assert_eq!(b[0].children[0].kind, BlockKind::Bullet, "its list in it");
+        assert_eq!(kinds[1], BlockKind::H3);
+        assert_eq!(kinds[2], BlockKind::File);
+        assert_eq!(b[2].target.as_deref(), Some("notion:image.png"));
+        assert_eq!(kinds[3], BlockKind::Text, "the caption");
+        assert_eq!(kinds[4], BlockKind::Callout);
+        assert_eq!(b[4].icon.as_deref(), Some("0️⃣"));
+        assert!(
+            b[4].children.iter().any(|x| x.kind == BlockKind::File),
+            "its picture in it"
         );
         let toggle = b.iter().find(|x| x.kind == BlockKind::Toggle).unwrap();
         assert_eq!(toggle.children[0].kind, BlockKind::File);

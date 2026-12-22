@@ -275,6 +275,12 @@ pub struct Files {
     pub sizing: Option<Sizing>,
     /// The pointer moved since the edge was pressed (the drag started).
     pub sizing_moved: bool,
+    /// The size the viewer was given by hand, for the file it showed.
+    pub sized: Option<(PageId, (u32, u32))>,
+    /// Where the window's web views are made, kept at each drawing (`tile_picture`).
+    pub web_parent: Option<cleis_webview::Parent>,
+    /// A page being drawn for its thumbnail: one at a time.
+    pub shot_busy: std::rc::Rc<std::cell::Cell<bool>>,
     /// Demo (`--lib viewer-edit-md`): edit the text once it is read.
     pub edit_when_read: bool,
     /// Demo: the deck presented once read.
@@ -287,7 +293,7 @@ pub struct Files {
     pub placing: Option<(String, char)>,
     /// Files from the computer dragged over a page: the block they would land by (`page`,
     /// `block`, above it).
-    pub drop_at: Option<(PageId, String, bool)>,
+    pub drop_at: Option<(PageId, String, super::page_blocks::Side)>,
     pub uploads: Vec<Upload>,
     pub viewer: Option<Viewer>,
     /// A sound playing after its viewer closed (the status bar's small player, mockup 64e).
@@ -508,12 +514,12 @@ pub(crate) fn read_seal(
 }
 
 /// Where uploaded files go: the place in the tree, and the page whose blocks show them (a drop
-/// on a page, "/" › File), after which block.
+/// on a page, "/" › File), and where among them (`None`: last).
 #[derive(Clone)]
 pub struct UploadTo {
     pub space: SpaceId,
     pub parent: Option<PageId>,
-    pub blocks: Option<(PageId, Option<String>)>,
+    pub blocks: Option<(PageId, Option<Place>)>,
 }
 
 /// The extension of a file name, lowercase.
@@ -670,24 +676,14 @@ impl CleisApp {
                                 .and_then(|s| file_show_view(&s.prefs.library.file_show))
                         };
                         let bid = b.id.clone();
-                        // "" : above the page's first block.
-                        let first = this
-                            .session()
-                            .and_then(|s| s.library.nodes.get(page))
-                            .and_then(|n| n.blocks.first().map(|b| b.id.clone()));
-                        let place = match (&after, first) {
-                            (Some(a), Some(f)) if a.is_empty() => Place::Before(f),
-                            (Some(a), _) if a.is_empty() => Place::End,
-                            (Some(a), _) => Place::After(a.clone()),
-                            (None, _) => Place::End,
-                        };
+                        let place = after.clone().unwrap_or(Place::End);
                         this.lib_change(*page, |d| d.insert(place, &b).map(|_| ()), cx);
                         return Some(bid);
                     }
                     None
                 });
                 match made {
-                    Ok(Some(bid)) => after = Some(bid),
+                    Ok(Some(bid)) => after = Some(Place::After(bid)),
                     Ok(None) if !ok => failed.push(name),
                     Ok(None) => {}
                     Err(_) => return,
@@ -1696,7 +1692,11 @@ pub fn siblings(s: &Session, file: PageId) -> Vec<PageId> {
         && page.meta.kind == NodeKind::Page
     {
         let mut v: Vec<PageId> = vec![];
-        for b in page.blocks.iter().filter(|b| b.kind == BlockKind::File) {
+        // Those in a callout, a toggle or a column too (22/12/2026).
+        for b in super::page_blocks::flatten(&page.blocks)
+            .into_iter()
+            .filter(|b| b.kind == BlockKind::File)
+        {
             if let Some(Target::Page(f)) = b.target.as_deref().and_then(Target::parse)
                 && !v.contains(&f)
                 && s.library
@@ -1900,6 +1900,153 @@ pub fn thumb(
     })
     .detach();
     None
+}
+
+/// The picture of a file for a tile, a card or a thumbnail: its small picture, or an HTML page
+/// as the system draws it, styles and scripts included (22/12/2026, user's request: the
+/// thumbnail shows the file as it is rendered). `None` while it is made and for the kinds Cleis
+/// draws itself (`lib_glance`).
+pub fn tile_picture(
+    s: &Session,
+    file: PageId,
+    cx: &mut Context<CleisApp>,
+) -> Option<Arc<gpui_kit::Image>> {
+    let (_, info, _) = file_of(s, file)?;
+    if FileType::of(&info.ext) != FileType::Html {
+        return thumb(s, file, cx);
+    }
+    let files = &s.library.files;
+    let key = (file, info.hash.clone());
+    if let Some(t) = files.thumbs.borrow().get(&key) {
+        return match t {
+            Thumb::Image(i, _) => Some(i.clone()),
+            _ => None,
+        };
+    }
+    let parent = files.web_parent?;
+    if !cleis_webview::supported()
+        || files.web_failed.get()
+        || files.shot_busy.get()
+        || info.size as usize > cleis_webview::MAX_HTML
+    {
+        return None;
+    }
+    let sealed = sealed_of(s, file).ok()?;
+    let busy = files.shot_busy.clone();
+    busy.set(true);
+    files
+        .thumbs
+        .borrow_mut()
+        .insert(key.clone(), Thumb::Loading);
+    let dark = crate::theme::tokens(cx).mode == Mode::Dark;
+    let text = cx.background_spawn(async move {
+        let bytes = open_sealed(sealed).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    });
+    cx.spawn(async move |this, cx| {
+        let wait = |ms: u64, cx: &mut gpui_kit::AsyncApp| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(ms))
+        };
+        let mut png = None;
+        if let Some(html) = text.await
+            && let Ok(shot) = cleis_webview::Shot::new(&parent, &html, dark, SHOT)
+        {
+            // Loaded, then time for its scripts and pictures; ten seconds at most in all.
+            for _ in 0..80 {
+                if shot.loaded() {
+                    break;
+                }
+                wait(100, cx).await;
+            }
+            wait(700, cx).await;
+            shot.take();
+            for _ in 0..30 {
+                if let Some(p) = shot.picture() {
+                    png = p;
+                    break;
+                }
+                wait(100, cx).await;
+            }
+        }
+        let img = cx
+            .background_spawn(async move {
+                let img = small_image("png", png?)?;
+                let ratio = ratio_of(&img);
+                Some((img, ratio))
+            })
+            .await;
+        busy.set(false);
+        this.update(cx, |this, cx| {
+            if let Some(s) = this.session() {
+                s.library
+                    .files
+                    .thumbs
+                    .borrow_mut()
+                    .insert(key, img.map_or(Thumb::None, |(i, r)| Thumb::Image(i, r)));
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+    None
+}
+
+/// How a file put in a page is shown: a picture as itself, the others as the last one was.
+pub fn shown_as(s: &Session, file: PageId) -> Option<String> {
+    let picture = s
+        .library
+        .nodes
+        .get(&file)
+        .and_then(|n| n.meta.file.as_ref())
+        .is_some_and(|i| FileType::of(&i.ext) == FileType::Image);
+    if picture {
+        None
+    } else {
+        file_show_view(&s.prefs.library.file_show)
+    }
+}
+
+/// The size an HTML page is drawn at for its thumbnail (a computer's window, 16:9 as tiles).
+const SHOT: (f32, f32) = (1280., 720.);
+
+/// The folder a folder's block shows now (the one browsed in it, if still under its own).
+pub fn folder_shown(s: &Session, b: &Block) -> Option<(PageId, PageId)> {
+    let Some(Target::Page(root)) = b.target.as_deref().and_then(Target::parse) else {
+        return None;
+    };
+    s.library
+        .nodes
+        .get(&root)
+        .filter(|n| n.meta.trashed.is_none())?;
+    let under_root = |f: PageId| {
+        let mut cur = Some(f);
+        while let Some(c) = cur {
+            if c == root {
+                return true;
+            }
+            cur = s.library.nodes.get(&c).and_then(|n| n.meta.parent);
+        }
+        false
+    };
+    let at = s
+        .library
+        .files
+        .browsing
+        .get(&b.id)
+        .copied()
+        .filter(|f| s.library.nodes.contains_key(f) && under_root(*f))
+        .unwrap_or(root);
+    Some((root, at))
+}
+
+/// What a dragged block shows when a media folder can hold it: a file, a folder.
+pub fn held_by_folder(b: &Block) -> Option<PageId> {
+    match b.target.as_deref().and_then(Target::parse) {
+        Some(Target::Page(p)) if matches!(b.kind, BlockKind::File | BlockKind::Folder) => Some(p),
+        _ => None,
+    }
 }
 
 /// 07/12/2026: the text of a Markdown or HTML file shown as a preview in a page, read away
@@ -2244,7 +2391,7 @@ pub fn file_panel(
     let n = s.library.nodes.get(&id)?;
     let info = n.meta.file.clone()?;
     let ty = FileType::of(&info.ext);
-    let pic = thumb(s, id, cx);
+    let pic = tile_picture(s, id, cx);
     let used = used_in(s, id);
     let (prot, from) = protection_of(s, id);
     let path: Vec<String> = super::library::path_of(&s.library, id)
@@ -2458,32 +2605,50 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         st.shown.value()
     };
     let strip_h = if all.len() > 1 { 84. * strip_frac } else { 0. };
-    // 03/12/2026 (user's request): the window takes the file's proportions, between a floor and
-    // 85 % of the view, and keeps its size while zooming (only what it shows changes).
+    // 22/12/2026 (user's request, replacing 03/12): the window takes 85 % of the view, in the
+    // file's proportions (a picture, a film, a PDF's page) or the view's; it keeps its size
+    // while zooming (only what it shows changes).
     let (area_w, area_h) = VIEW_AREA
         .with(|a| a.get())
         .unwrap_or((s.win_w, s.win_h - 80.));
-    // Mockup 59k: a size given by dragging the window's edges, kept for the next file.
+    // Mockup 59k: a size given by dragging the window's edges, for this file (22/12/2026: the
+    // next one has its own).
     let custom = s
-        .prefs
         .library
-        .viewer_size
-        .filter(|_| !v.full)
-        .map(|(w, h)| {
+        .files
+        .sized
+        .filter(|(f, _)| !v.full && *f == id)
+        .map(|(_, (w, h))| {
             (
                 (w as f32).clamp(POP_MIN.0, (area_w - ARROWS_ROOM - 16.).max(POP_MIN.0)),
                 (h as f32).clamp(POP_MIN.1, (area_h - 16.).max(POP_MIN.1)),
             )
         });
+    // Its proportions: the picture's, the film's, the PDF page's.
+    let shape = size.or(match &v.content {
+        Content::Media(d) => d.info.picture_size(),
+        _ => None,
+    });
+    // A film goes to the window's edges; the others keep a margin.
+    let side = if matches!(v.content, Content::Media(_)) {
+        0.
+    } else {
+        48.
+    };
+    // A PDF's bar holds more (find, zoom, pages): whole beside a page upright.
+    let min_w = if pdf { 900. } else { POP_MIN.0 };
+    let max = (
+        (area_w * POP_SHARE)
+            .min(area_w - ARROWS_ROOM - 16.)
+            .max(POP_MIN.0),
+        (area_h * POP_SHARE).max(POP_MIN.1),
+    );
+    let (pop_w, pop_h) =
+        custom.unwrap_or_else(|| pop_size(shape, max, (side, side + 44. + strip_h), min_w));
     let (avail_w, avail_h) = if v.full {
         (area_w - 48., area_h - 44. - strip_h - 48.)
-    } else if let Some((w, h)) = custom {
-        (w - 48., h - 44. - strip_h - 48.)
     } else {
-        (
-            area_w * POP_SHARE - 48.,
-            area_h * POP_SHARE - 44. - strip_h - 48.,
-        )
+        (pop_w - 48., pop_h - 44. - strip_h - 48.)
     };
     let fit = size.map(|(w, h)| {
         let by_w = (avail_w / w).max(0.05);
@@ -2702,7 +2867,11 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
         let f = *f;
         let on = f == id;
         let fty = type_of(s, f);
-        let pic = thumb(s, f, cx);
+        let pic = tile_picture(s, f, cx);
+        // The files Cleis draws itself, near the one shown (each is read whole once).
+        let drawn = (pic.is_none() && i.abs_diff(at) <= 8)
+            .then(|| super::lib_glance::glance(s, f, cx))
+            .flatten();
         let _ = on;
         row = row.child(
             div()
@@ -2725,7 +2894,12 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                         .size_full()
                         .object_fit(gpui_kit::ObjectFit::Cover)
                         .into_any_element(),
-                    None => icon(fty.icon(), 18., t.text_muted).into_any_element(),
+                    None => match &drawn {
+                        Some(g) => {
+                            super::lib_glance::face(&format!("strip-glance-{f}"), g, 124., 64., t)
+                        }
+                        None => icon(fty.icon(), 18., t.text_muted).into_any_element(),
+                    },
                 })
                 .when(pic.is_some() && fty == FileType::Video, |d| {
                     d.child(film_mark(20.))
@@ -3121,26 +3295,6 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
     // 03/12/2026: one layout for the window over the page and the whole view; ⤢ makes it
     // grow from one to the other (a spring kept by its id), it opens rising into place and
     // fades away when closed.
-    let (max_w, max_h) = (
-        (area_w * POP_SHARE)
-            .min(area_w - ARROWS_ROOM - 16.)
-            .max(POP_MIN.0),
-        (area_h * POP_SHARE).max(POP_MIN.1),
-    );
-    let fitted = fit.unwrap_or(1.);
-    let (pop_w, pop_h) = match size {
-        Some((w, h)) => {
-            let ww = (w * fitted + 48.).clamp(POP_MIN.0, max_w);
-            let hh = if pdf {
-                max_h
-            } else {
-                (h * fitted + 48. + 44. + strip_h).clamp(POP_MIN.1, max_h)
-            };
-            (ww, hh)
-        }
-        None => (max_w.min(1100.), max_h.min(820.)),
-    };
-    let (pop_w, pop_h) = custom.unwrap_or((pop_w, pop_h));
     let panel = panel.when(!v.full, |d| d.children(size_grips(pop_w, pop_h, t, cx)));
     let _ = picture;
     let to = if v.full { 1. } else { 0. };
@@ -3193,8 +3347,10 @@ pub fn viewer(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<Any
                 let (dx, dy) = (f32::from(p.x) - x0, f32::from(p.y) - y0);
                 let w = if right { w0 + 2. * dx } else { w0 };
                 let h = if bottom { h0 + 2. * dy } else { h0 };
-                s.prefs.library.viewer_size =
-                    Some((w.max(POP_MIN.0) as u32, h.max(POP_MIN.1) as u32));
+                if let Some(f) = s.library.files.viewer.as_ref().map(|v| v.file) {
+                    s.library.files.sized =
+                        Some((f, (w.max(POP_MIN.0) as u32, h.max(POP_MIN.1) as u32)));
+                }
                 cx.notify();
             },
         ))
@@ -3267,6 +3423,25 @@ const ARROW_GAP: f32 = 12.;
 /// What the two arrows take beside the window.
 const ARROWS_ROOM: f32 = 2. * (ARROW_SLOT + 2. * ARROW_GAP);
 const POP_MIN: (f32, f32) = (560., 360.);
+
+/// The viewer's window in `max` (85 % of the view): as large as it can be in the proportions
+/// of what it shows, `chrome` (its margins; its bar and the strip with them) aside; all of it
+/// for a file that has none. Never narrower than its bar needs.
+pub fn pop_size(
+    shape: Option<(f32, f32)>,
+    max: (f32, f32),
+    chrome: (f32, f32),
+    min_w: f32,
+) -> (f32, f32) {
+    let Some((w, h)) = shape.filter(|(w, h)| *w > 0. && *h > 0.) else {
+        return max;
+    };
+    let k = ((max.0 - chrome.0) / w).min((max.1 - chrome.1) / h).max(0.);
+    (
+        (w * k + chrome.0).clamp(min_w.min(max.0), max.0),
+        (h * k + chrome.1).clamp(POP_MIN.1.min(max.1), max.1),
+    )
+}
 
 /// Ctrl (⌘ on a Mac) + wheel zooms a PDF, a text, a table or a document; the wheel alone scrolls.
 fn ctrl_zoom(
@@ -3501,7 +3676,28 @@ pub fn file_show_of(view: Option<&str>) -> &'static str {
 
 /// A file shown in a page (D-157): an image or a PDF's first page with its name under it, or a
 /// card (icon, name, kind, size); `line`: one line. A click opens the viewer.
-pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
+pub fn file_block(
+    s: &Session,
+    page: PageId,
+    b: &Block,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> AnyElement {
+    // 22/12/2026 (user's request): the file itself is dragged, not only its handle: elsewhere
+    // in the page, in a callout, in a media folder.
+    let drag = super::page_blocks::BlockDrag {
+        page,
+        block: b.id.clone(),
+        label: String::new(),
+        copy: b.clone(),
+        all: vec![b.clone()],
+    };
+    let ghost = |d: &super::page_blocks::BlockDrag,
+                 _: gpui_kit::Point<gpui_kit::Pixels>,
+                 _: &mut gpui_kit::Window,
+                 cx: &mut gpui_kit::App| {
+        cx.new(|_| super::page_blocks::BlockGhost(d.all.clone()))
+    };
     let target = b
         .target
         .as_deref()
@@ -3537,7 +3733,7 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
     let open = cx.listener(move |this, _, _, cx| this.open_file(id, cx));
     // Mockup 64j: a card (its picture or icon, name, size) or a thumbnail (a small picture).
     if show != "preview" {
-        let pic = thumb(s, id, cx);
+        let pic = tile_picture(s, id, cx);
         // Mockup 75d: the other kinds get a picture drawn from their start.
         let drawn = pic
             .is_none()
@@ -3649,6 +3845,7 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     )
             })
             .on_click(open)
+            .on_drag(drag, ghost)
             .test_support();
         return div().flex().child(card).into_any_element();
     }
@@ -3879,28 +4076,43 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
             .when(align == 'r', |d| d.items_end())
             .relative()
             // Dragged sideways: snaps to a third of the line, a line shows where.
-            .on_drag_move::<ImgPlace>({
+            .on_drag_move::<super::page_blocks::BlockDrag>({
                 let bid = bid.clone();
-                cx.listener(move |this, ev: &gpui_kit::DragMoveEvent<ImgPlace>, _, cx| {
-                    if ev.drag(cx).block != bid {
-                        return;
-                    }
-                    let w = f32::from(ev.bounds.size.width).max(1.);
-                    let x = f32::from(ev.event.position.x - ev.bounds.left()) / w;
-                    let a = if x < 1. / 3. {
-                        'l'
-                    } else if x < 2. / 3. {
-                        'c'
-                    } else {
-                        'r'
-                    };
-                    if let Some(s) = this.session()
-                        && s.library.files.placing.as_ref().map(|p| p.1) != Some(a)
-                    {
-                        s.library.files.placing = Some((bid.clone(), a));
-                        cx.notify();
-                    }
-                })
+                cx.listener(
+                    move |this,
+                          ev: &gpui_kit::DragMoveEvent<super::page_blocks::BlockDrag>,
+                          _,
+                          cx| {
+                        let d = ev.drag(cx);
+                        if d.block != bid || d.all.len() > 1 {
+                            return;
+                        }
+                        // Out of its line (22/12/2026): it goes elsewhere, its side stays.
+                        if !ev.bounds.contains(&ev.event.position) {
+                            if let Some(s) = this.session()
+                                && s.library.files.placing.take().is_some()
+                            {
+                                cx.notify();
+                            }
+                            return;
+                        }
+                        let w = f32::from(ev.bounds.size.width).max(1.);
+                        let x = f32::from(ev.event.position.x - ev.bounds.left()) / w;
+                        let a = if x < 1. / 3. {
+                            'l'
+                        } else if x < 2. / 3. {
+                            'c'
+                        } else {
+                            'r'
+                        };
+                        if let Some(s) = this.session()
+                            && s.library.files.placing.as_ref().map(|p| p.1) != Some(a)
+                        {
+                            s.library.files.placing = Some((bid.clone(), a));
+                            cx.notify();
+                        }
+                    },
+                )
             })
             .when_some(placing, |d, a| {
                 d.child(
@@ -3942,12 +4154,7 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     })
                     // Only the picture opens it (03/12/2026), not the line beside it.
                     .on_click(open)
-                    .on_drag(
-                        ImgPlace {
-                            block: b.id.clone(),
-                        },
-                        |_, _, _, cx| cx.new(|_| super::dnd::NoGhost),
-                    )
+                    .on_drag(drag, ghost)
                     // Its right edge dragged: wider or narrower, kept with the block.
                     .on_drag_move::<ImgResize>({
                         let bid = bid.clone();
@@ -4056,6 +4263,7 @@ pub fn file_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>
                     ),
             )
             .on_click(open)
+            .on_drag(drag, ghost)
             .test_support()
             .into_any_element(),
     }
@@ -4168,7 +4376,11 @@ pub fn media_tile(
         Some(info) => (FileType::of(&info.ext), size_text(info.size)),
         None => (FileType::Other, media_summary(s, id)),
     };
-    let pic: Option<Arc<gpui_kit::Image>> = if folder { None } else { thumb(s, id, cx) };
+    let pic: Option<Arc<gpui_kit::Image>> = if folder {
+        None
+    } else {
+        tile_picture(s, id, cx)
+    };
     // A folder shows its first pictures, as an album does.
     let peeks: Vec<Arc<gpui_kit::Image>> = if folder {
         media_items(s, id)
@@ -4179,12 +4391,17 @@ pub fn media_tile(
                     .get(k)
                     .is_some_and(|c| c.meta.kind == NodeKind::File)
             })
-            .filter_map(|k| thumb(s, k, cx))
+            .filter_map(|k| tile_picture(s, k, cx))
             .take(4)
             .collect()
     } else {
         vec![]
     };
+    // 22/12/2026 (user's request): a tile shows the file as it is rendered (Markdown, a table,
+    // a document, code), not the sign of its kind.
+    let drawn = (pic.is_none() && !folder && !card)
+        .then(|| super::lib_glance::glance(s, id, cx))
+        .flatten();
     let ext = n
         .meta
         .file
@@ -4279,9 +4496,19 @@ pub fn media_tile(
             (None, false, FileType::Video) => {
                 d.child(icon("play", if small { 16. } else { 34. }, t.text_muted))
             }
-            (None, false, ty) => {
-                d.child(icon(ty.icon(), if small { 14. } else { 28. }, t.text_muted))
-            }
+            (None, false, ty) => match &drawn {
+                Some(g) => {
+                    let (w, h) = if small { (124., 70.) } else { (230., 130.) };
+                    d.child(div().absolute().inset_0().child(super::lib_glance::face(
+                        &format!("tile-glance-{id}"),
+                        g,
+                        w,
+                        h,
+                        t,
+                    )))
+                }
+                None => d.child(icon(ty.icon(), if small { 14. } else { 28. }, t.text_muted)),
+            },
         })
         .when(!small && !folder && !ext.is_empty() && pic.is_none(), |d| {
             d.child(
@@ -4372,7 +4599,26 @@ pub fn media_tile(
         .on_mouse_down(
             MouseButton::Right,
             super::ctx::on_right(super::ctx::CtxTarget::Lib(Some(id), Some(space)), cx),
-        );
+        )
+        // 22/12/2026: dragged out of the folder into a page, or into another folder.
+        .on_drag(
+            super::library::PageDrag {
+                id,
+                title: n.meta.title.clone(),
+                tile: true,
+            },
+            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.title.clone())),
+        )
+        .when(folder, |d| {
+            let line = t.focus;
+            d.drag_over::<super::library::PageDrag>(move |d, _, _, _| d.bg(line.opacity(0.12)))
+                .on_drop(
+                    cx.listener(move |this, d: &super::library::PageDrag, _, cx| {
+                        cx.stop_propagation();
+                        this.move_page_into(d.id, Some(id), cx)
+                    }),
+                )
+        });
     let tile = match at {
         TileIn::Folder => tile.on_click(cx.listener(
             move |this, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -4522,21 +4768,7 @@ pub fn media_toggle(
 /// Upload), then its files, browsed in place; or, as a link, one line that opens it.
 pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElement {
     let bid = b.id.clone();
-    let Some(root) = b
-        .target
-        .as_deref()
-        .and_then(Target::parse)
-        .and_then(|tg| match tg {
-            Target::Page(p) => Some(p),
-            _ => None,
-        })
-        .filter(|p| {
-            s.library
-                .nodes
-                .get(p)
-                .is_some_and(|n| n.meta.trashed.is_none())
-        })
-    else {
+    let Some((root, at)) = folder_shown(s, b) else {
         return div()
             .id(SharedString::from(format!("blk-folder-{bid}")))
             .h(px(36.))
@@ -4552,25 +4784,6 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
             .child(tr("Folder removed"))
             .into_any_element();
     };
-    // The folder browsed in the block: the one chosen there, if still under the root.
-    let under_root = |f: PageId| {
-        let mut cur = Some(f);
-        while let Some(c) = cur {
-            if c == root {
-                return true;
-            }
-            cur = s.library.nodes.get(&c).and_then(|n| n.meta.parent);
-        }
-        false
-    };
-    let at = s
-        .library
-        .files
-        .browsing
-        .get(&bid)
-        .copied()
-        .filter(|f| under_root(*f) && s.library.nodes.contains_key(f))
-        .unwrap_or(root);
     let Some(n) = s.library.nodes.get(&at) else {
         return div().into_any_element();
     };
@@ -4795,6 +5008,21 @@ pub fn folder_block(s: &Session, b: &Block, t: &Tokens, cx: &mut Context<CleisAp
                 ))
                 .test_support(),
         )
+        // A file or a folder dragged over it (22/12/2026): it goes into the folder browsed.
+        .when(
+            s.library
+                .block_drop
+                .as_ref()
+                .is_some_and(|x| x.0 == bid && x.2 == super::page_blocks::Side::In),
+            |d| d.border_color(t.focus).bg(accent),
+        )
+        .drag_over::<super::library::PageDrag>(move |d, _, _, _| d.bg(accent))
+        .on_drop(
+            cx.listener(move |this, d: &super::library::PageDrag, _, cx| {
+                cx.stop_propagation();
+                this.move_page_into(d.id, Some(at), cx)
+            }),
+        )
         // Files dropped on it go into the folder browsed.
         .drag_over::<gpui_kit::ExternalPaths>(move |d, _, _, _| d.bg(accent))
         .on_drop(
@@ -4837,6 +5065,14 @@ fn media_line(
         .rounded(RADIUS_SM)
         .cursor_pointer()
         .hover(|d| d.bg(t.surface_hover))
+        .on_drag(
+            super::library::PageDrag {
+                id,
+                title: n.meta.title.clone(),
+                tile: true,
+            },
+            |d, _, _, cx| cx.new(|_| super::library::PageGhost(d.title.clone())),
+        )
         .child(icon(ico, 15., t.text_muted))
         .child(
             div()
@@ -5361,12 +5597,6 @@ pub fn view_height(view: Option<&str>) -> Option<f32> {
         .and_then(|h| h.parse().ok())
 }
 
-/// A picture of a page dragged sideways to its place on the line (mockup 59l).
-#[derive(Clone)]
-pub struct ImgPlace {
-    pub block: String,
-}
-
 impl CleisApp {
     /// The drag of an image's edge ended: its width kept with its block (`w:<px>`).
     pub fn end_img_resize(&mut self, cx: &mut Context<Self>) {
@@ -5426,7 +5656,7 @@ impl CleisApp {
 }
 
 impl CleisApp {
-    /// The viewer's edge let go (anywhere): its size kept for the next file.
+    /// The viewer's edge let go (anywhere).
     pub fn end_viewer_resize(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session() else { return };
         if s.library.files.sizing.take().is_none() {
@@ -5434,7 +5664,6 @@ impl CleisApp {
         }
         s.library.files.sizing_moved = false;
         s.library.files.sized_at = Some(std::time::Instant::now());
-        let _ = s.vault.set_preferences(&mut s.prefs);
         cx.notify();
     }
 }
@@ -6046,4 +6275,28 @@ fn align_bar(
         );
     }
     bar.into_any_element()
+}
+
+#[cfg(test)]
+mod pop_tests {
+    use super::pop_size;
+
+    /// 22/12/2026: the viewer's window fills its 85 % in the file's proportions, whatever its
+    /// size in pixels; a file without any takes the window's.
+    #[test]
+    fn viewer_window_keeps_the_proportions() {
+        let (max, chrome) = ((1360., 850.), (48., 92.));
+        let ratio = |(w, h): (f32, f32)| (w - chrome.0) / (h - chrome.1);
+        let wide = pop_size(Some((3840., 1600.)), max, chrome, 560.);
+        assert!((ratio(wide) - 2.4).abs() < 0.01, "{wide:?}");
+        assert_eq!(wide.0, max.0);
+        let small = pop_size(Some((384., 160.)), max, chrome, 560.);
+        assert_eq!(small, wide, "a small picture gets the same window");
+        let tall = pop_size(Some((1080., 1350.)), max, chrome, 560.);
+        assert!((ratio(tall) - 0.8).abs() < 0.01, "{tall:?}");
+        assert_eq!(tall.1, max.1);
+        assert_eq!(pop_size(None, max, chrome, 560.), max);
+        // A strip of a picture: the bar still fits.
+        assert_eq!(pop_size(Some((4000., 100.)), max, chrome, 560.).1, 360.);
+    }
 }

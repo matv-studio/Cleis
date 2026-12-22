@@ -30,6 +30,16 @@ pub struct Info {
     pub audio_tracks: Vec<String>,
 }
 
+impl Info {
+    /// The film's own size, or `None` for a sound.
+    pub fn picture_size(&self) -> Option<(f32, f32)> {
+        self.video
+            .as_ref()
+            .filter(|v| v.width > 0 && v.height > 0)
+            .map(|v| (v.width as f32, v.height as f32))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VideoInfo {
     pub width: u32,

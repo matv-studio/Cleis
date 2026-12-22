@@ -223,7 +223,7 @@ pub fn face(id: &str, g: &Glance, w: f32, h: f32, t: &Tokens) -> AnyElement {
             paper(div()).child(col).into_any_element()
         }
         Glance::Rendered(r, text) => {
-            if w < 120. {
+            if w < 100. {
                 // Too small to render: its first words as lines.
                 let plain = if *r == Rendering::Html {
                     strip_tags(text)
@@ -238,6 +238,11 @@ pub fn face(id: &str, g: &Glance, w: f32, h: f32, t: &Tokens) -> AnyElement {
                     .map(str::to_owned)
                     .collect();
                 return face(id, &Glance::Lines(lines), w, h, t);
+            }
+            if w < 300. {
+                return paper(div())
+                    .child(super::code_view::preview_small(id, *r, text, k, t))
+                    .into_any_element();
             }
             paper(div())
                 .child(super::code_view::preview(id, *r, text, k.max(0.45), t))

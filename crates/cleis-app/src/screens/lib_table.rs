@@ -1029,12 +1029,15 @@ fn toolbar(
                 ))
                 .when(locked, |d| d.child(tr("Locked")))
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(if locked {
-                        tr("Columns and views locked: click to change them")
-                    } else {
-                        tr("Lock the columns and views")
-                    })
-                    .build(window, cx)
+                    crate::ui::tooltip(
+                        if locked {
+                            tr("Columns and views locked: click to change them")
+                        } else {
+                            tr("Lock the columns and views")
+                        },
+                        window,
+                        cx,
+                    )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.lib_change(id, |d| d.set_locked(!locked), cx);

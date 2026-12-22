@@ -10,7 +10,9 @@ use crate::app::{CleisApp, Session};
 use crate::i18n::tr;
 use crate::theme::*;
 use crate::ui::*;
-use cleis_core::library::{Block, BlockKind, Cell, Field, Meta, NodeKind, PageDoc, Target, View};
+use cleis_core::library::{
+    Block, BlockKind, Cell, Field, Meta, NodeKind, PageDoc, Place, Target, View,
+};
 use cleis_core::templates::{self, TableOptions, Template};
 use cleis_core::{MemberId, PageId, SpaceId};
 use gpui_kit::Focusable;
@@ -314,7 +316,12 @@ pub struct LibraryUi {
     /// A new blank page: its title takes the keyboard at the next frame.
     pub focus_title: bool,
     /// Blocks dragged by a handle: over which block, the handle's, above it, the blocks moved.
-    pub block_drop: Option<(String, String, bool, Vec<cleis_core::library::Block>)>,
+    pub block_drop: Option<(
+        String,
+        String,
+        super::page_blocks::Side,
+        Vec<cleis_core::library::Block>,
+    )>,
     /// Blocks and cards that change places glide there (30/11/2026).
     pub flip: crate::ui::Flip,
     /// A page's width switched (Full width), animated (D-183).
@@ -720,9 +727,10 @@ pub fn files_follow(s: &mut Session, page: PageId) {
     if n.meta.kind != NodeKind::Page {
         return;
     }
-    let shown: std::collections::HashSet<String> = n
-        .blocks
-        .iter()
+    // In its callouts, its columns and its toggles too (22/12/2026: a file put in one of them
+    // went to the trash).
+    let shown: std::collections::HashSet<String> = every_block(&n.blocks)
+        .into_iter()
         .filter(|b| b.kind == BlockKind::File)
         .filter_map(|b| b.target.clone())
         .collect();
@@ -736,7 +744,7 @@ pub fn files_follow(s: &mut Session, page: PageId) {
         let there = shown.contains(&key)
             || s.library.nodes.values().any(|p| {
                 p.meta.trashed.is_none()
-                    && p.blocks
+                    && every_block(&p.blocks)
                         .iter()
                         .any(|b| b.kind == BlockKind::File && b.target.as_deref() == Some(&key))
             });
@@ -1404,10 +1412,11 @@ fn sidebar_tree(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> impl Int
                         },
                     )
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr(
-                            "Notion export (zip), Markdown or CSV files",
-                        ))
-                        .build(window, cx)
+                        crate::ui::tooltip(
+                            tr("Notion export (zip), Markdown or CSV files"),
+                            window,
+                            cx,
+                        )
                     })
                     .test_support(),
                 )
@@ -1580,9 +1589,7 @@ fn section_head(
                     "plus",
                     true,
                 )
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tr("New page")).build(window, cx)
-                })
+                .tooltip(|window, cx| crate::ui::tooltip(tr("New page"), window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.create_blank_page(space, None, window, cx)
@@ -1657,6 +1664,8 @@ fn tree(
 pub struct PageDrag {
     pub id: PageId,
     pub title: String,
+    /// A tile of a media folder: put in a page, it is shown there itself, not linked.
+    pub tile: bool,
 }
 
 pub struct PageGhost(pub String);
@@ -1830,6 +1839,7 @@ fn node_row(
             PageDrag {
                 id,
                 title: title.clone(),
+                tile: false,
             },
             |d, _, _, cx| cx.new(|_| PageGhost(d.title.clone())),
         )
@@ -1987,11 +1997,11 @@ fn bar(s: &Session, id: Option<PageId>, t: &Tokens, cx: &mut Context<CleisApp>) 
         .child(
             icon_button("lib-side", t, "panelLeft", true)
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(crate::trf!(
-                        "Sidebar ({})",
-                        super::ctx::keys("Ctrl+\\")
-                    ))
-                    .build(window, cx)
+                    crate::ui::tooltip(
+                        crate::trf!("Sidebar ({})", super::ctx::keys("Ctrl+\\")),
+                        window,
+                        cx,
+                    )
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_lib_sidebar(cx)))
                 .test_support(),
@@ -3846,9 +3856,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                 .text_size(px(17.))
                 .hover(|d| d.bg(t.surface_hover))
                 .child(e)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tr(name)).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::ui::tooltip(tr(name), window, cx))
                 .on_click(move |_, _, _| {
                     handle.scroll_to_item_strict(line, gpui_kit::ScrollStrategy::Top)
                 })
@@ -3871,9 +3879,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                 .text_size(px(17.))
                 .hover(|d| d.bg(t.surface_hover))
                 .child(HANDS[(tone as usize).min(5)])
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tr("Skin tone")).build(window, cx)
-                })
+                .tooltip(|window, cx| crate::ui::tooltip(tr("Skin tone"), window, cx))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(p) = this.session().and_then(|s| s.library.picker.as_mut()) {
                         p.tones_open = !p.tones_open;
@@ -4016,6 +4022,7 @@ fn icon_picker(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<An
                     div().relative().child(
                         panel
                             .relative()
+                            .child(crate::ui::cover())
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .test_support(),
                     ),
@@ -4953,6 +4960,25 @@ impl CleisApp {
         cx.notify();
     }
 
+    /// The file `id`, now in the page `page`, shown last in it unless it is already.
+    fn show_file_in(&mut self, id: PageId, page: PageId, cx: &mut Context<Self>) {
+        let Some(s) = self.session() else { return };
+        let key = Target::Page(id).key();
+        let is = |p: PageId, k: NodeKind| s.library.nodes.get(&p).is_some_and(|n| n.meta.kind == k);
+        if !is(id, NodeKind::File)
+            || !is(page, NodeKind::Page)
+            || every_block(&s.library.nodes[&page].blocks)
+                .iter()
+                .any(|b| b.kind == BlockKind::File && b.target.as_deref() == Some(&key))
+        {
+            return;
+        }
+        let mut b = Block::new(BlockKind::File, "");
+        b.target = Some(key);
+        b.view = super::lib_files::shown_as(s, id);
+        self.lib_change(page, |d| d.insert(Place::End, &b), cx);
+    }
+
     /// Takes out the blocks (folder, file, table) that show `id`: in every page (it went to the
     /// trash), or only in `from` (it moved out of that page, 10/12/2026: unlinked as deleting
     /// does).
@@ -5238,6 +5264,11 @@ impl CleisApp {
                 },
                 cx,
             );
+            // A file put in a page shows there (22/12/2026): a page's file it does not show goes
+            // to the trash.
+            if let Some(p) = into {
+                a.show_file_in(id, p, cx);
+            }
             // Out of its page: the page no longer shows it.
             if let Some(w) = was.filter(|w| Some(*w) != into) {
                 a.unshow_page(id, Some(w), cx);
@@ -5690,18 +5721,15 @@ impl CleisApp {
                     .nodes
                     .get(&p)
                     .filter(|n| n.meta.kind == NodeKind::Page)?;
-                let after = match drop_at.as_ref().filter(|x| x.0 == p) {
-                    Some((_, b, false)) => Some(b.clone()),
-                    Some((_, b, true)) => {
-                        let flat = every_block(&n.blocks);
-                        match flat.iter().position(|x| &x.id == b) {
-                            Some(0) => Some(String::new()),
-                            Some(i) => Some(flat[i - 1].id.clone()),
-                            None => None,
-                        }
-                    }
-                    None => None,
-                };
+                use super::page_blocks::Side;
+                let after = drop_at
+                    .as_ref()
+                    .filter(|x| x.0 == p && n.doc.block(&x.1).is_some())
+                    .map(|(_, b, side)| match side {
+                        Side::Above => Place::Before(b.clone()),
+                        Side::Below => Place::After(b.clone()),
+                        Side::In => Place::LastIn(b.clone()),
+                    });
                 Some((p, after))
             });
             self.upload_paths(

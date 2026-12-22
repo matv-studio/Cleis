@@ -952,6 +952,7 @@ pub fn keys(t: &Tokens, ks: &[&str]) -> Div {
 pub fn menu_box(t: &Tokens) -> Div {
     div()
         .absolute()
+        .child(cover())
         // Clicks on the menu must not reach what lies under it.
         .occlude()
         .min_w(px(220.))
@@ -964,6 +965,74 @@ pub fn menu_box(t: &Tokens) -> Div {
         // Mockups 81 (validated 15/12/2026, 11:21): floating lists rounder, their rows too.
         .rounded(RADIUS_MENU)
         .shadow_lg()
+}
+
+thread_local! {
+    static COVERS: std::cell::RefCell<
+        std::collections::HashMap<gpui_kit::WindowId, Vec<gpui_kit::Bounds<gpui_kit::Pixels>>>,
+    > = Default::default();
+}
+
+/// 22/12/2026: put in whatever floats over the window (a menu, a dialog's veil, a bar, a
+/// message, a tooltip), it notes where this is drawn. The system's web views (an HTML page) are
+/// always above the window's own drawing: they are cut there (`code_view::follow_webs`), so that
+/// nothing of Cleis is ever under them. No list of the menus to keep.
+pub fn cover() -> impl IntoElement {
+    gpui_kit::canvas(
+        |bounds, window, _| {
+            // A list that scrolls: this moved with its content, the list itself is what is seen.
+            let seen = bounds.intersect(&window.content_mask().bounds);
+            let whole = seen == bounds;
+            let at = if whole {
+                bounds
+            } else {
+                window.content_mask().bounds
+            };
+            let id = window.window_handle().window_id();
+            COVERS.with(|c| {
+                let mut c = c.borrow_mut();
+                let v = c.entry(id).or_default();
+                // A window that never asks (the quick access) keeps nothing.
+                if v.len() > 256 {
+                    v.clear();
+                }
+                v.push(at);
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// What floated over `window` when it was last drawn; asked once a drawing.
+pub fn take_covers(window: &gpui_kit::Window) -> Vec<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    let id = window.window_handle().window_id();
+    COVERS
+        .with(|c| c.borrow_mut().remove(&id))
+        .unwrap_or_default()
+}
+
+/// A tooltip that notes where it is, as anything that floats ([`cover`]).
+struct CoveringTip(gpui_kit::AnyView);
+
+impl gpui_kit::Render for CoveringTip {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        div().relative().child(self.0.clone()).child(cover())
+    }
+}
+
+pub fn tooltip(
+    text: impl Into<SharedString>,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::AnyView {
+    let inner = gpui_kit::component::tooltip::Tooltip::new(text.into()).build(window, cx);
+    cx.new(|_| CoveringTip(inner)).into()
 }
 
 /// Mockups 81: the corners of a floating list, and of its rows.
@@ -1015,6 +1084,7 @@ pub fn scrim(t: &Tokens) -> Div {
     div()
         .absolute()
         .inset_0()
+        .child(cover())
         // What lies under the veil gets no click (28/11/2026).
         .occlude()
         .flex()
@@ -1543,7 +1613,7 @@ pub fn tip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
     let text: SharedString = text.into();
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| crate::ui::tooltip(text.clone(), window, cx)
 }
 
 /// Audit U-14: an explanation kept out of sight: an info mark whose tooltip holds the sentence.
@@ -1553,10 +1623,7 @@ pub fn hint(id: &str, t: &Tokens, text: impl Into<SharedString>) -> Stateful<Div
         .id(SharedString::from(id.to_owned()))
         .flex()
         .child(icon("info", 14., t.text_faint))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr_dynamic(&text))
-                .build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::ui::tooltip(crate::i18n::tr_dynamic(&text), window, cx))
 }
 
 thread_local! {
@@ -2013,6 +2080,16 @@ pub fn panel_width(
         .map_or(default, |w| px(f32::from(*w)))
 }
 
+thread_local! {
+    static EDGES_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 22/12/2026: said at the start of a drawing: the viewer lies over the panels, whose edges
+/// (painted last) would take its clicks.
+pub fn edges_off(off: bool) {
+    EDGES_OFF.set(off);
+}
+
 /// Makes `el` (a side panel) wider or narrower by its inner edge: the 6 px handle on that edge,
 /// an accent line under the pointer, its width followed while dragged.
 pub fn resizable(
@@ -2060,7 +2137,7 @@ pub fn resizable(
     // 10/12/2026: painted last, or the next panel's grey rows (folders, groups) cover the
     // half of the edge that lies over them.
     el.relative()
-        .child(gpui_kit::deferred(handle))
+        .children((!EDGES_OFF.get()).then(|| gpui_kit::deferred(handle)))
         .on_drag_move::<PanelDrag>(cx.listener(
             move |this, e: &gpui_kit::DragMoveEvent<PanelDrag>, _, cx| {
                 let d = e.drag(cx);
@@ -3131,6 +3208,7 @@ fn pick_bar(
             .border_1()
             .border_color(t.line_strong)
             .shadow_lg()
+            .child(cover())
             .child(
                 div()
                     .px(px(10.))

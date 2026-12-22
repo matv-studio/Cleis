@@ -97,6 +97,8 @@ impl Page {
                 .with_html(html)
                 .with_bounds(rect(place))
                 .with_devtools(false)
+                // 22/12/2026: made while someone types in Cleis: the keyboard stays there.
+                .with_focused(false)
                 .with_background_color(bg)
                 .with_navigation_handler(move |url: String| {
                     if !loaded.get() {
@@ -130,15 +132,28 @@ impl Page {
         let _ = self.view.set_bounds(rect(place));
     }
 
+    /// The keyboard given back to Cleis' window (22/12/2026): a web view clicked keeps it, a
+    /// click elsewhere in the window does not take it back by itself, and nothing could be
+    /// written in Cleis any more, even once the page was gone.
+    pub fn leave_keyboard(&self) {
+        #[cfg(any(windows, target_os = "macos"))]
+        let _ = self.view.focus_parent();
+    }
+
     /// Only `part` of the page shows (logical pixels from the page's own top-left; `None`: all
     /// of it), 17/12/2026: a page partly scrolled out of its list keeps running, the part out
-    /// of sight cut away instead of drawn over Cleis. Windows only ([`clips`]).
+    /// of sight cut away instead of drawn over Cleis. `holes`, cut out of it too: the menus and
+    /// other things of Cleis over the page (22/12/2026: a web view is always above the
+    /// window's own drawing). Windows only ([`clips`]).
     #[allow(unused_variables)]
-    pub fn clip(&self, part: Option<Place>) {
+    pub fn clip(&self, part: Option<Place>, holes: &[Place]) {
         #[cfg(windows)]
         {
             use windows::Win32::Foundation::HWND;
-            use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+            use windows::Win32::Graphics::Gdi::{
+                CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_DIFF,
+                SetWindowRgn,
+            };
             use windows::Win32::UI::HiDpi::GetDpiForWindow;
             use wry::WebViewExtWindows;
             let controller = self.view.controller();
@@ -152,14 +167,41 @@ impl Page {
                     return;
                 }
                 let k = GetDpiForWindow(hwnd).max(96) as f32 / 96.;
-                let region = part.map(|p| {
+                let rect = |p: Place| -> HRGN {
                     CreateRectRgn(
                         (p.x * k).floor() as i32,
                         (p.y * k).floor() as i32,
                         ((p.x + p.w) * k).ceil() as i32,
                         ((p.y + p.h) * k).ceil() as i32,
                     )
-                });
+                };
+                // With holes, a region is needed even for the whole page: larger than any.
+                const WHOLE: Place = Place {
+                    x: 0.,
+                    y: 0.,
+                    w: 30_000.,
+                    h: 30_000.,
+                };
+                let region = match part {
+                    None if holes.is_empty() => None,
+                    p => Some(rect(p.unwrap_or(WHOLE))),
+                };
+                if let Some(r) = region {
+                    for h in holes {
+                        // The corners of Cleis' menus.
+                        let round = (18. * k) as i32;
+                        let hole = CreateRoundRectRgn(
+                            (h.x * k).floor() as i32,
+                            (h.y * k).floor() as i32,
+                            ((h.x + h.w) * k).ceil() as i32 + 1,
+                            ((h.y + h.h) * k).ceil() as i32 + 1,
+                            round,
+                            round,
+                        );
+                        CombineRgn(Some(r), Some(r), Some(hole), RGN_DIFF);
+                        let _ = DeleteObject(hole.into());
+                    }
+                }
                 SetWindowRgn(hwnd, region, true);
             }
         }
@@ -171,6 +213,170 @@ impl Page {
     pub fn show(&self, on: bool) {
         #[cfg(any(windows, target_os = "macos"))]
         let _ = self.view.set_visible(on);
+    }
+}
+
+/// A picture of a page as the system draws it, styles and scripts included (22/12/2026: the
+/// thumbnails): a web view of its own, out of the window's sight, gone when dropped. Made and
+/// used from a task, as [`Page::new`].
+pub struct Shot {
+    #[cfg(any(windows, target_os = "macos"))]
+    view: wry::WebView,
+    loaded: std::rc::Rc<std::cell::Cell<bool>>,
+    /// `None` until answered; then the PNG, or nothing when it could not be taken.
+    picture: std::rc::Rc<std::cell::RefCell<Option<Option<Vec<u8>>>>>,
+}
+
+impl Shot {
+    #[allow(unused_variables)]
+    pub fn new(
+        window: &impl HasWindowHandle,
+        html: &str,
+        dark: bool,
+        (w, h): (f32, f32),
+    ) -> Result<Shot, String> {
+        if html.len() > MAX_HTML {
+            return Err("too large".into());
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let loaded = std::rc::Rc::new(std::cell::Cell::new(false));
+            let first = std::cell::Cell::new(false);
+            let done = loaded.clone();
+            let bg = if dark {
+                (25, 25, 25, 255)
+            } else {
+                (255, 255, 255, 255)
+            };
+            let view = wry::WebViewBuilder::new()
+                .with_html(html)
+                // Left of the window's content: drawn by the system, never seen.
+                .with_bounds(rect(Place {
+                    x: -w - 200.,
+                    y: 0.,
+                    w,
+                    h,
+                }))
+                .with_devtools(false)
+                .with_focused(false)
+                .with_autoplay(false)
+                .with_background_color(bg)
+                // The page itself, and nowhere else.
+                .with_navigation_handler(move |_| !first.replace(true))
+                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+                .with_on_page_load_handler(move |e, _| {
+                    if matches!(e, wry::PageLoadEvent::Finished) {
+                        done.set(true);
+                    }
+                })
+                .build_as_child(window)
+                .map_err(|e| e.to_string())?;
+            Ok(Shot {
+                view,
+                loaded,
+                picture: Default::default(),
+            })
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        Err("no web view here".into())
+    }
+
+    pub fn loaded(&self) -> bool {
+        self.loaded.get()
+    }
+
+    /// Asks for the picture; [`Shot::picture`] has it once the system answered.
+    pub fn take(&self) {
+        #[cfg(windows)]
+        self.take_windows();
+        #[cfg(target_os = "macos")]
+        self.take_mac();
+    }
+
+    pub fn picture(&self) -> Option<Option<Vec<u8>>> {
+        self.picture.borrow().clone()
+    }
+
+    #[cfg(windows)]
+    fn take_windows(&self) {
+        use webview2_com::CapturePreviewCompletedHandler;
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+        use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+        use windows::Win32::UI::Shell::SHCreateMemStream;
+        use wry::WebViewExtWindows;
+        let out = self.picture.clone();
+        // A stream in memory the web view writes to, read once it says it is done; both live
+        // as long as the handler that holds them.
+        #[allow(unsafe_code)]
+        let asked = unsafe {
+            SHCreateMemStream(None).is_some_and(|stream| {
+                let read = stream.clone();
+                let handler = CapturePreviewCompletedHandler::create(Box::new(move |r| {
+                    let mut png = None;
+                    let mut st = STATSTG::default();
+                    if r.is_ok()
+                        && read.Stat(&mut st, STATFLAG_NONAME).is_ok()
+                        && st.cbSize > 0
+                        && read.Seek(0, STREAM_SEEK_SET, None).is_ok()
+                    {
+                        let mut buf = vec![0u8; st.cbSize as usize];
+                        let mut n = 0u32;
+                        let ok = read
+                            .Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n))
+                            .is_ok();
+                        if ok && n as usize == buf.len() {
+                            png = Some(buf);
+                        }
+                    }
+                    *out.borrow_mut() = Some(png);
+                    Ok(())
+                }));
+                self.view
+                    .webview()
+                    .CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                    .is_ok()
+            })
+        };
+        if !asked {
+            *self.picture.borrow_mut() = Some(None);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn take_mac(&self) {
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+        use objc2_foundation::{NSDictionary, NSError};
+        use wry::WebViewExtMacOS;
+        let out = self.picture.clone();
+        let done = block2::RcBlock::new(move |img: *mut NSImage, _: *mut NSError| {
+            // The picture is the system's, or null when it failed; read here, on the main
+            // thread, before it goes.
+            #[allow(unsafe_code)]
+            let png = unsafe { img.as_ref() }
+                .and_then(|i| i.TIFFRepresentation())
+                .and_then(|t| NSBitmapImageRep::imageRepWithData(&t))
+                .and_then(|r| {
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        r.representationUsingType_properties(
+                            NSBitmapImageFileType::PNG,
+                            &NSDictionary::new(),
+                        )
+                    }
+                })
+                .map(|d| d.to_vec());
+            *out.borrow_mut() = Some(png);
+        });
+        #[allow(unsafe_code)]
+        unsafe {
+            self.view
+                .webview()
+                .takeSnapshotWithConfiguration_completionHandler(None, &done);
+        }
     }
 }
 

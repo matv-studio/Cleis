@@ -279,9 +279,7 @@ pub fn top_right(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> AnyElem
                     }
                     None => picture(t, &p, 24.).into_any_element(),
                 })
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip_text.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::ui::tooltip(tip_text.clone(), window, cx))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(s) = this.session() {
                         s.profile_edit = None;

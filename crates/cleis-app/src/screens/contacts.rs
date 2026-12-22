@@ -63,6 +63,9 @@ pub enum ContactMenu {
 
 #[derive(Default)]
 pub struct ContactsUi {
+    /// The widths the Trades and Labels columns need for the list shown, measured at each
+    /// drawing of the table.
+    pub tags_w: std::cell::Cell<(f32, f32)>,
     pub filter: ContactFilter,
     /// Mockup 82a: the Trades and Labels boxes unfolded (all their chips, not two lines).
     pub tags_open: (bool, bool),
@@ -161,9 +164,7 @@ enum Pick {
 fn tip(
     text: &'static str,
 ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
-    move |window, cx| {
-        gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr_dynamic(text)).build(window, cx)
-    }
+    move |window, cx| crate::ui::tooltip(crate::i18n::tr_dynamic(text), window, cx)
 }
 
 fn today_md() -> (u8, u8) {
@@ -1315,6 +1316,16 @@ fn cell(w: f32) -> Div {
     col_sized(d, (w > 0.).then_some(w))
 }
 
+/// A column's cell, `more` wider (the handles of Customize).
+fn col_cell(s: &Session, c: &ColumnDef, more: f32) -> Div {
+    let w = contact_col_width(s, c) + more;
+    if is_tags(c) {
+        cell(w).flex_shrink(0.).min_w(px(w))
+    } else {
+        cell(w)
+    }
+}
+
 fn labels_row(s: &Session, t: &Tokens, c: &Contact) -> Div {
     let mut d = div().flex().gap(px(4.)).overflow_hidden();
     for l in &c.labels {
@@ -1377,6 +1388,14 @@ fn select(
 
 /// Width of a contact column: dragged, kept, or as in mockup 09 (0: the rest of the row).
 fn contact_col_width(s: &Session, c: &ColumnDef) -> f32 {
+    // 22/12/2026 (user's request): the trades and the labels are never cut: as wide as the
+    // fullest contact of the list, more when dragged wider.
+    if is_tags(c) {
+        let need = s.contacts_ui.tags_w.get();
+        let need = if c.id.0 == "trades" { need.0 } else { need.1 };
+        let kept = super::dnd::width(s, c, None).unwrap_or(0.);
+        return need.max(kept).max(crate::ui::heading_fit(&c.name));
+    }
     let w = default_width(c);
     // D-183: wide enough for its heading in the language shown.
     let w = if w > 0. {
@@ -1387,11 +1406,41 @@ fn contact_col_width(s: &Session, c: &ColumnDef) -> f32 {
     super::dnd::width(s, c, (w > 0.).then_some(w)).unwrap_or(0.)
 }
 
+/// The columns of chips, always whole.
+fn is_tags(c: &ColumnDef) -> bool {
+    matches!(c.id.0.as_str(), "trades" | "labels")
+}
+
+/// What the chips of the fullest contact of `list` take, in the Trades and Labels columns.
+fn tags_width(list: &[&Contact], cx: &gpui_kit::App) -> (f32, f32) {
+    let ts = cx.text_system();
+    let mut font = gpui_kit::font("Geist");
+    font.weight = W_MEDIUM;
+    let font = ts.resolve_font(&font);
+    let size = px(f32::from(TEXT_XS));
+    let chip = |n: &str| -> f32 {
+        // A chip's margins (8 px each side) and the space to the next.
+        crate::i18n::tr_owned(n)
+            .chars()
+            .map(|c| ts.advance(font, size, c).map_or(7., |a| f32::from(a.width)))
+            .sum::<f32>()
+            .ceil()
+            + 21.
+    };
+    let mut w = (0f32, 0f32);
+    for c in list {
+        w.0 = w.0.max(c.trades.iter().map(|x| chip(x)).sum());
+        w.1 = w.1.max(c.labels.iter().map(|x| chip(x)).sum());
+    }
+    // The cell's own margins.
+    (w.0 + 24., w.1 + 24.)
+}
+
 fn default_width(c: &ColumnDef) -> f32 {
     match c.id.0.as_str() {
         "name" => 210.,
         "company" | "phone" | "job_title" | "folder" => 150.,
-        "labels" | "trades" | "website" => 160.,
+        "website" => 160.,
         "city" => 120.,
         "birthday" => 100.,
         "email" | "notes" => 0.,
@@ -1410,7 +1459,7 @@ fn contact_cell(
     let id = c.id;
     let editing = s.customize && col.id.0 == "name";
     // Customizing, the name grows by the cross before it (as in the Vault).
-    let base = cell(contact_col_width(s, col) + if editing { 48. } else { 0. });
+    let base = col_cell(s, col, if editing { 48. } else { 0. });
     match col.id.0.as_str() {
         // Customize (01/12/2026, as the Vault's mockup 35f): the red cross before the contact
         // moves it to the trash (Ctrl+Z brings it back).
@@ -1455,10 +1504,7 @@ fn contact_cell(
                 .when(!email.is_empty(), |d| {
                     d.child(
                         cell_button(format!("ce-{id}"), t, "copy")
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tr("Copy e-mail"))
-                                    .build(window, cx)
-                            })
+                            .tooltip(|window, cx| crate::ui::tooltip(tr("Copy e-mail"), window, cx))
                             .when(!selected, |d| {
                                 d.invisible().group_hover("crow", |s| s.visible())
                             })
@@ -1499,10 +1545,7 @@ fn contact_cell(
                 )
                 .child(
                     cell_button(format!("cw-{id}"), t, "external")
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
-                                .build(window, cx)
-                        })
+                        .tooltip(move |window, cx| crate::ui::tooltip(tip_text.clone(), window, cx))
                         .when(!selected, |d| {
                             d.invisible().group_hover("crow", |s| s.visible())
                         })
@@ -1620,6 +1663,7 @@ fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
             .into_iter()
             .cloned()
             .collect();
+    s.contacts_ui.tags_w.set(tags_width(list, cx));
     let mut head = div()
         .w_full()
         .h(px(30.))
@@ -1649,13 +1693,14 @@ fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
             .map(|x| if x.desc { "↓" } else { "↑" });
         let col_id = c.id.0.clone();
         head = head.child(
-            cell(
-                contact_col_width(s, c)
-                    + if s.customize && c.id.0 == "name" {
-                        48.
-                    } else {
-                        0.
-                    },
+            col_cell(
+                s,
+                c,
+                if s.customize && c.id.0 == "name" {
+                    48.
+                } else {
+                    0.
+                },
             )
             .id(SharedString::from(format!("chead-{}", c.id.0)))
             .relative()
@@ -1757,8 +1802,14 @@ fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
             cx,
         ));
     // D-183: past the columns' minimums, the table scrolls sideways (as the vault's).
+    // The columns of chips never narrow.
+    let tags: f32 = cols
+        .iter()
+        .filter(|c| is_tags(c))
+        .map(|c| contact_col_width(s, c))
+        .sum();
     let min_w = crate::ui::table_min(
-        cols.iter().map(|c| {
+        cols.iter().filter(|c| !is_tags(c)).map(|c| {
             let w = contact_col_width(s, c)
                 + if s.customize && c.id.0 == "name" {
                     48.
@@ -1767,7 +1818,7 @@ fn table(s: &Session, list: &[&Contact], t: &Tokens, cx: &mut Context<CleisApp>)
                 };
             (w > 0.).then_some(w)
         }),
-        12.,
+        12. + tags,
     );
     let table = div()
         .flex_1()

@@ -25,6 +25,74 @@ use gpui_kit::{
 const LINE: f32 = 24.;
 /// Width of the margin holding a block's "+" and handle.
 const GUTTER: f32 = 52.;
+/// The margin of a block held in a callout or a quote: its handle alone fits there.
+const GUTTER_IN: f32 = 26.;
+
+/// Where a dragged block lands, from the one under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Above,
+    Below,
+    /// In it: a callout, a quote, the lines of a block of code (22/12/2026).
+    In,
+}
+
+impl Side {
+    pub fn place(self, of: String) -> Place {
+        match self {
+            Side::Above => Place::Before(of),
+            Side::Below => Place::After(of),
+            Side::In => Place::LastIn(of),
+        }
+    }
+}
+
+/// Where something let go at `y` over `b`, drawn from `top` to `bottom`, lands: beside it, or
+/// in it when it holds blocks (away from its edges), next to those it holds.
+fn landing(
+    b: &Block,
+    into: bool,
+    y: gpui_kit::Pixels,
+    top: gpui_kit::Pixels,
+    bottom: gpui_kit::Pixels,
+) -> (String, Side) {
+    let mid = top + (bottom - top) / 2.;
+    if into {
+        let edge = px(10.).min((bottom - top) / 4.);
+        if y >= top + edge && y <= bottom - edge {
+            // Over its own text or beside what it holds: first or last of it.
+            return match (b.children.first(), b.children.last()) {
+                (Some(f), _) if b.kind.frames() && y < mid => (f.id.clone(), Side::Above),
+                (_, Some(l)) if b.kind.frames() => (l.id.clone(), Side::Below),
+                _ => (b.id.clone(), Side::In),
+            };
+        }
+    }
+    (
+        b.id.clone(),
+        if y < mid { Side::Above } else { Side::Below },
+    )
+}
+
+/// The lines blocks dropped in code become, or `None` when one of them has no text (a file, a
+/// table): it lands beside the code.
+fn code_lines(all: &[Block]) -> Option<Vec<String>> {
+    let mut out = vec![];
+    for b in all {
+        if !b.kind.has_text() || b.kind == BlockKind::Bookmark {
+            return None;
+        }
+        out.push(if b.kind == BlockKind::Code {
+            b.text.clone()
+        } else {
+            cleis_core::inline::parse(&b.text).text
+        });
+        for l in code_lines(&b.children)? {
+            out.push(l);
+        }
+    }
+    Some(out)
+}
 
 /// What the bar over a selection has open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -917,7 +985,7 @@ pub fn blocks(s: &Session, id: PageId, n: &Node, t: &Tokens, cx: &mut Context<Cl
             })
             .on_drop(
                 cx.listener(move |this, d: &super::library::PageDrag, _, cx| {
-                    this.drop_page_link(id, None, d.id, cx)
+                    this.drop_page_link(id, None, d, cx)
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.type_at_end(id, window, cx)))
@@ -931,6 +999,66 @@ pub(crate) fn list(
     space: cleis_core::SpaceId,
     items: &[Block],
     depth: usize,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    list_with(s, page, space, items, depth, GUTTER, t, cx)
+}
+
+/// What a callout or a quote holds, under its own text (22/12/2026); after a last block with
+/// no text (a file, a line), a place to write.
+fn held(
+    s: &Session,
+    page: PageId,
+    space: cleis_core::SpaceId,
+    b: &Block,
+    depth: usize,
+    t: &Tokens,
+    cx: &mut Context<CleisApp>,
+) -> Div {
+    let bid = b.id.clone();
+    let end = b.children.last().is_some_and(|x| !x.kind.has_text());
+    // Starting with a heading: no space above it, its line is the icon's.
+    let lift = match b.children.first().and_then(Block::heading) {
+        Some(level) if b.text.is_empty() && !editing_own(s, page, b) => {
+            [18., 14., 8.][usize::from(level.clamp(1, 3) - 1)]
+        }
+        _ => 0.,
+    };
+    div()
+        .mt(px(-lift))
+        .child(list_with(
+            s,
+            page,
+            space,
+            &b.children,
+            depth + 1,
+            GUTTER_IN,
+            t,
+            cx,
+        ))
+        .when(end, |d| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("blk-held-end-{bid}")))
+                    .h(px(LINE))
+                    .cursor_text()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.add_block_in(page, Place::LastIn(bid.clone()), window, cx)
+                    }))
+                    .test_support(),
+            )
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn list_with(
+    s: &Session,
+    page: PageId,
+    space: cleis_core::SpaceId,
+    items: &[Block],
+    depth: usize,
+    gutter: f32,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> Div {
@@ -948,7 +1076,7 @@ pub(crate) fn list(
         d = d.child(s.library.flip.item(
             b.id.clone(),
             format!("{depth}-{parent}-{rank}"),
-            block_row(s, page, space, b, number, depth, t, cx),
+            block_row(s, page, space, b, number, depth, gutter, t, cx),
         ));
     }
     d
@@ -1073,7 +1201,13 @@ pub fn block_look(b: &Block, t: &Tokens) -> Div {
         BlockKind::Link => tr("Link").to_owned(),
         BlockKind::File => tr("File").to_owned(),
         BlockKind::Folder => tr("Media folder").to_owned(),
-        _ if text.is_empty() => " ".into(),
+        // A callout starting with what it holds.
+        _ if text.is_empty() => b
+            .children
+            .first()
+            .map(|c| cleis_core::inline::parse(&c.text).text)
+            .filter(|c| !c.is_empty())
+            .map_or(" ".into(), |c| c.chars().take(160).collect()),
         _ => text.chars().take(160).collect(),
     };
     div()
@@ -1106,11 +1240,23 @@ fn block_row(
     b: &Block,
     number: usize,
     depth: usize,
+    gutter: f32,
     t: &Tokens,
     cx: &mut Context<CleisApp>,
 ) -> AnyElement {
     let id = b.id.clone();
     let group: SharedString = format!("blk-{id}-g").into();
+    // Dragged blocks let go in it (not next to it): their look, drawn there.
+    let drop_in = s
+        .library
+        .block_drop
+        .as_ref()
+        .filter(|x| x.0 == id && x.2 == Side::In)
+        .map(|x| drop_look(&x.3, t));
+    // A callout or a quote starting with what it holds: its own empty line is left out, but
+    // while it is typed in.
+    let own =
+        !b.kind.frames() || editing_own(s, page, b) || !b.text.is_empty() || b.children.is_empty();
     let editing = s
         .library
         .editing
@@ -1165,8 +1311,7 @@ fn block_row(
                     .child(crate::ui::tick_box(t, b.checked))
                     .when(has_task, |d| {
                         d.tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tr("Also in the calendar"))
-                                .build(window, cx)
+                            crate::ui::tooltip(tr("Also in the calendar"), window, cx)
                         })
                     })
                     .on_click(
@@ -1264,7 +1409,7 @@ fn block_row(
                 &format!("file-look-{}-{:?}", b.id, b.view),
                 div()
                     .w_full()
-                    .child(super::lib_files::file_block(s, b, t, cx)),
+                    .child(super::lib_files::file_block(s, page, b, t, cx)),
             ))
             .into_any_element(),
         // A folder's files in the page (D-159): tiles or lines, a drop puts files in it.
@@ -1291,7 +1436,12 @@ fn block_row(
                 .group(group.clone())
                 .w_full()
                 .flex()
-                .gap(px(10.))
+                // Room for the handles of what it holds.
+                .gap(px(if b.children.is_empty() {
+                    10.
+                } else {
+                    GUTTER_IN
+                }))
                 .p(px(12.))
                 .rounded(RADIUS_MD)
                 .bg(tone.map(|c| c.opacity(0.10)).unwrap_or(t.surface))
@@ -1301,6 +1451,7 @@ fn block_row(
                     div()
                         .id(SharedString::from(format!("blk-callout-icon-{id}")))
                         .flex_none()
+                        .min_w(px(18.))
                         .text_size(px(18.))
                         .cursor_pointer()
                         .map(|d| match emoji {
@@ -1323,35 +1474,56 @@ fn block_row(
                         }))
                         .test_support(),
                 )
-                .child(div().flex_1().min_w_0().child(text_view(
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(own, |d| {
+                            d.child(text_view(
+                                s,
+                                page,
+                                b,
+                                editing,
+                                15.,
+                                FontWeight(400.),
+                                None,
+                                t,
+                                cx,
+                            ))
+                        })
+                        .when(!b.children.is_empty(), |d| {
+                            d.child(held(s, page, space, b, depth, t, cx))
+                        })
+                        .children(drop_in),
+                )
+                .into_any_element()
+        }
+        BlockKind::Quote => div()
+            .w_full()
+            .pl(px(if b.children.is_empty() {
+                12.
+            } else {
+                GUTTER_IN + 2.
+            }))
+            .border_l_2()
+            .border_color(t.line_strong)
+            .when(own, |d| {
+                d.child(text_view(
                     s,
                     page,
                     b,
                     editing,
                     15.,
                     FontWeight(400.),
-                    None,
+                    tone,
                     t,
                     cx,
-                )))
-                .into_any_element()
-        }
-        BlockKind::Quote => div()
-            .w_full()
-            .pl(px(12.))
-            .border_l_2()
-            .border_color(t.line_strong)
-            .child(text_view(
-                s,
-                page,
-                b,
-                editing,
-                15.,
-                FontWeight(400.),
-                tone,
-                t,
-                cx,
-            ))
+                ))
+            })
+            .when(!b.children.is_empty(), |d| {
+                d.child(held(s, page, space, b, depth, t, cx))
+            })
+            .children(drop_in)
             .into_any_element(),
         BlockKind::Code => {
             // 10/12/2026: a copy button at the top right, always there (shown only under the
@@ -1383,6 +1555,7 @@ fn block_row(
                     t,
                     cx,
                 ))
+                .children(drop_in)
                 .child(
                     div().absolute().top(px(5.)).right(px(5.)).child(
                         icon_button(
@@ -1486,8 +1659,8 @@ fn block_row(
         .when(b.heading().is_some(), |d| {
             d.child(super::lib_blocks::heading_mark(&id))
         })
-        .ml(px(-GUTTER))
-        .pl(px(GUTTER))
+        .ml(px(-gutter))
+        .pl(px(gutter))
         .pt(px(top))
         .flex()
         .items_start()
@@ -1496,7 +1669,7 @@ fn block_row(
             d.child(
                 div()
                     .absolute()
-                    .left(px(GUTTER - 4.))
+                    .left(px(gutter - 4.))
                     .right_0()
                     .top(px(top))
                     .bottom_0()
@@ -1509,13 +1682,13 @@ fn block_row(
                 .absolute()
                 .left(px(2.))
                 .top(px(top + pad + (first - 22.) / 2.))
-                .w(px(44.))
+                .w(px(gutter - 8.).max(px(22.)))
                 .flex()
                 .justify_end()
                 .gap(px(2.))
                 .invisible()
                 .group_hover(group.clone(), |d| d.visible())
-                .child(
+                .children((gutter == GUTTER).then(|| {
                     div()
                         .id(SharedString::from(format!("blk-add-{id}")))
                         .size(px(22.))
@@ -1527,10 +1700,11 @@ fn block_row(
                         .hover(|d| d.bg(t.surface_hover))
                         .child(icon("plus", 14., t.text_faint))
                         .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tr(
-                                "Click to add below · Alt-click to add above",
-                            ))
-                            .build(window, cx)
+                            crate::ui::tooltip(
+                                tr("Click to add below · Alt-click to add above"),
+                                window,
+                                cx,
+                            )
                         })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click({
@@ -1540,8 +1714,8 @@ fn block_row(
                                 this.plus_block(page, &bid, above, window, cx)
                             })
                         })
-                        .test_support(),
-                )
+                        .test_support()
+                }))
                 .child(
                     div()
                         .id(SharedString::from(format!("blk-grip-{id}")))
@@ -1554,10 +1728,11 @@ fn block_row(
                         .hover(|d| d.bg(t.surface_hover))
                         .child(icon("grip", 14., t.text_faint))
                         .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tr(
-                                "Drag to move · right-click for the menu",
-                            ))
-                            .build(window, cx)
+                            crate::ui::tooltip(
+                                tr("Drag to move · right-click for the menu"),
+                                window,
+                                cx,
+                            )
                         })
                         // Left button: drag only; the menu is on the right button (D-154).
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1592,6 +1767,7 @@ fn block_row(
         // A block dragged over this one: where it would land is drawn (D-154).
         .on_drag_move::<BlockDrag>({
             let bid = bid.clone();
+            let over = b.clone();
             cx.listener(
                 move |this, ev: &gpui_kit::DragMoveEvent<BlockDrag>, _, cx| {
                     if !ev.bounds.contains(&ev.event.position) {
@@ -1601,11 +1777,26 @@ fn block_row(
                     if d.page != page {
                         return;
                     }
-                    let above = ev.event.position.y < ev.bounds.center().y;
                     if d.moves(&bid) {
                         return;
                     }
-                    let want = Some((bid.clone(), d.block.clone(), above, d.all.clone()));
+                    let into = over.kind.frames()
+                        || over.kind == BlockKind::Code && code_lines(&d.all).is_some()
+                        || over.kind == BlockKind::Folder
+                            && d.all
+                                .iter()
+                                .all(|b| super::lib_files::held_by_folder(b).is_some());
+                    let (to, side) = landing(
+                        &over,
+                        into,
+                        ev.event.position.y,
+                        ev.bounds.top(),
+                        ev.bounds.bottom(),
+                    );
+                    if d.moves(&to) {
+                        return;
+                    }
+                    let want = Some((to, d.block.clone(), side, d.all.clone()));
                     if let Some(s) = this.session()
                         && s.library.block_drop.as_ref().map(|x| (&x.0, x.2))
                             != want.as_ref().map(|x| (&x.0, x.2))
@@ -1621,27 +1812,33 @@ fn block_row(
             cx.listener(move |this, d: &BlockDrag, _, cx| {
                 // 10/12/2026: where the line shows, whatever is under the pointer at the release
                 // (a quick flick let go over the block itself, or between two, snapped back).
-                let (to, above) = this
+                let (to, side) = this
                     .session()
                     .and_then(|s| s.library.block_drop.take())
                     .map(|x| (x.0, x.2))
-                    .unwrap_or((bid.clone(), false));
-                this.drop_blocks(page, d, &to, above, cx);
+                    .unwrap_or((bid.clone(), Side::Below));
+                this.drop_blocks(page, d, &to, side, cx);
             })
         })
         // Files from the computer over this block (30/11/2026): they land above or below it, as
         // the pointer says (a line shows where).
         .on_drag_move::<gpui_kit::ExternalPaths>({
-            let bid = bid.clone();
             // Over a folder's files (D-159), they go into the folder: no line.
             let into_folder = b.kind == BlockKind::Folder;
+            let over = b.clone();
             cx.listener(
                 move |this, ev: &gpui_kit::DragMoveEvent<gpui_kit::ExternalPaths>, _, cx| {
                     if !ev.bounds.contains(&ev.event.position) {
                         return;
                     }
-                    let above = ev.event.position.y < ev.bounds.center().y;
-                    let want = (!into_folder).then(|| (page, bid.clone(), above));
+                    let (to, side) = landing(
+                        &over,
+                        over.kind.frames(),
+                        ev.event.position.y,
+                        ev.bounds.top(),
+                        ev.bounds.bottom(),
+                    );
+                    let want = (!into_folder).then_some((page, to, side));
                     if let Some(s) = this.session()
                         && s.library.files.drop_at != want
                     {
@@ -1657,23 +1854,49 @@ fn block_row(
                 .drop_at
                 .as_ref()
                 .is_some_and(|x| x.1 == id && cx.has_active_drag()),
-            |d| {
-                let above = s.library.files.drop_at.as_ref().is_some_and(|x| x.2);
-                if above {
-                    d.border_t_2().border_color(t.focus)
-                } else {
-                    d.border_b_2().border_color(t.focus)
-                }
+            |d| match s.library.files.drop_at.as_ref().map(|x| x.2) {
+                Some(Side::Above) => d.border_t_2().border_color(t.focus),
+                Some(Side::In) => d.border_2().rounded(RADIUS_MD).border_color(t.focus),
+                _ => d.border_b_2().border_color(t.focus),
             },
         )
         // A page dragged from the sidebar: a link to it under this block (D-153).
-        .drag_over::<super::library::PageDrag>(|d, _, _, cx| {
-            d.border_b_2().border_color(crate::theme::tokens(cx).focus)
+        // 22/12/2026: above it, below it, or in it (a callout, a quote), as anything dragged.
+        .on_drag_move::<super::library::PageDrag>({
+            let over = b.clone();
+            cx.listener(
+                move |this, ev: &gpui_kit::DragMoveEvent<super::library::PageDrag>, _, cx| {
+                    if !ev.bounds.contains(&ev.event.position) {
+                        return;
+                    }
+                    let (to, side) = landing(
+                        &over,
+                        over.kind.frames(),
+                        ev.event.position.y,
+                        ev.bounds.top(),
+                        ev.bounds.bottom(),
+                    );
+                    // Over a media folder, it goes in it: no line.
+                    let want = (over.kind != BlockKind::Folder).then_some((page, to, side));
+                    if let Some(s) = this.session()
+                        && s.library.files.drop_at != want
+                    {
+                        s.library.files.drop_at = want;
+                        cx.notify();
+                    }
+                },
+            )
         })
         .on_drop({
             let bid = bid.clone();
             cx.listener(move |this, d: &super::library::PageDrag, _, cx| {
-                this.drop_page_link(page, Some(bid.clone()), d.id, cx)
+                let place = this
+                    .session()
+                    .and_then(|s| s.library.files.drop_at.take())
+                    .filter(|x| x.0 == page)
+                    .map(|x| x.2.place(x.1))
+                    .unwrap_or_else(|| Place::After(bid.clone()));
+                this.drop_page_link(page, Some(place), d, cx)
             })
         })
         .when_some(slash_here.cloned(), |d, sl| {
@@ -1687,30 +1910,19 @@ fn block_row(
     let dragged_here = drop.is_some_and(|x| x.3.iter().any(|m| m.id == id));
     let row = row.when(dragged_here, |d| d.opacity(0.35));
     let slot = drop
-        .filter(|x| x.0 == id && !x.3.iter().any(|m| m.id == id))
+        .filter(|x| x.0 == id && x.2 != Side::In && !x.3.iter().any(|m| m.id == id))
         .map(|x| {
             (
-                x.2,
-                div()
-                    .ml(px(0.))
-                    .my(px(2.))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .rounded(RADIUS_SM)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(t.focus)
-                    .bg(t.focus.opacity(0.06))
-                    .opacity(0.7)
-                    .child(blocks_look(&x.3, t))
+                x.2 == Side::Above,
+                drop_look(&x.3, t)
                     .id(SharedString::from(format!("blk-slot-{id}")))
                     .on_drop({
-                        let (to, above) = (id.clone(), x.2);
+                        let (to, side) = (id.clone(), x.2);
                         cx.listener(move |this, d: &BlockDrag, _, cx| {
                             if let Some(s) = this.session() {
                                 s.library.block_drop = None;
                             }
-                            this.drop_blocks(page, d, &to, above, cx);
+                            this.drop_blocks(page, d, &to, side, cx);
                         })
                     }),
             )
@@ -1781,6 +1993,29 @@ fn block_row(
             .into_any_element();
     }
     row.into_any_element()
+}
+
+/// Dragged blocks where they would land.
+fn drop_look(all: &[Block], t: &Tokens) -> Div {
+    div()
+        .my(px(2.))
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(RADIUS_SM)
+        .border_1()
+        .border_dashed()
+        .border_color(t.focus)
+        .bg(t.focus.opacity(0.06))
+        .opacity(0.7)
+        .child(blocks_look(all, t))
+}
+
+/// Whether `b`'s own text is being typed.
+fn editing_own(s: &Session, page: PageId, b: &Block) -> bool {
+    s.library
+        .editing
+        .as_ref()
+        .is_some_and(|e| e.page == page && e.block == b.id)
 }
 
 pub fn tone_color(t: &Tokens, tone: &str) -> gpui_kit::Hsla {
@@ -2228,7 +2463,7 @@ fn text_view_inner(
                             } else {
                                 url.clone()
                             };
-                            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                            crate::ui::tooltip(tip, window, cx)
                         }
                     })
             });
@@ -2615,9 +2850,7 @@ fn pages_block(
                         "plus",
                         true,
                     )
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("New page")).build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("New page"), window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_new_page(
                             space,
@@ -3366,6 +3599,43 @@ impl CleisApp {
                 _ => {}
             }
         }
+        // Markdown shortcuts at the start of a callout or a quote: the line goes in it, as
+        // what it says (22/12/2026).
+        if kind.is_some_and(BlockKind::frames)
+            && let Some((k, n)) = shortcut_kind(&text)
+        {
+            let rest = self
+                .session()
+                .and_then(|s| s.library.editing.as_ref())
+                .map(|e| e.rich.slice(n..e.rich.len()))
+                .unwrap_or_else(|| cleis_core::inline::Rich::plain(&text[n..]));
+            let nb = Block::new(
+                k,
+                &if k == BlockKind::Divider {
+                    String::new()
+                } else {
+                    rest.to_source()
+                },
+            );
+            let id = nb.id.clone();
+            self.lib_change(
+                page,
+                |d| {
+                    d.set_text(block, "")?;
+                    d.insert(Place::FirstIn(block.to_owned()), &nb)
+                },
+                cx,
+            );
+            if let Some(s) = self.session() {
+                s.library.editing = None;
+            }
+            if k == BlockKind::Divider {
+                self.add_block_after(page, &id, BlockKind::Text, true, window, cx);
+            } else {
+                self.edit_block(page, &id, Some(rest.len()), window, cx);
+            }
+            return;
+        }
         // Markdown shortcuts change the kind of a plain line.
         if kind == Some(BlockKind::Text)
             && let Some((k, n)) = shortcut_kind(&text)
@@ -3515,6 +3785,24 @@ impl CleisApp {
                 return;
             }
         }
+        // An empty last line of a callout or a quote leaves it (22/12/2026), as an empty item
+        // ends a list.
+        let leaves = b.kind == BlockKind::Text
+            && text.is_empty()
+            && self
+                .session()
+                .and_then(|s| s.library.nodes.get(&page))
+                .and_then(|n| owner_of(&n.blocks, &block))
+                .is_some_and(|o| {
+                    o.kind.frames() && o.children.last().is_some_and(|c| c.id == block)
+                });
+        if leaves && self.lib_change(page, |d| d.indent(&block, true), cx) == Some(true) {
+            if let Some(s) = self.session() {
+                s.library.editing = None;
+            }
+            self.edit_block(page, &block, Some(0), window, cx);
+            return;
+        }
         // An empty list item ends the list.
         if text.is_empty() && b.kind.continues() {
             self.lib_change(page, |d| d.set_kind(&block, BlockKind::Text), cx);
@@ -3543,7 +3831,11 @@ impl CleisApp {
         if kind == BlockKind::Task {
             nb.checked = false;
         }
-        let place = if b.kind == BlockKind::Toggle && !b.collapsed {
+        // In a callout, a new line stays in it; in a quote too once it holds something.
+        let place = if b.kind == BlockKind::Toggle && !b.collapsed
+            || b.kind == BlockKind::Callout
+            || b.kind == BlockKind::Quote && !b.children.is_empty()
+        {
             Place::FirstIn(block.clone())
         } else {
             Place::After(block.clone())
@@ -3993,13 +4285,23 @@ impl CleisApp {
             file_targets(b, &mut files);
         }
         let ids: Vec<String> = made.iter().map(|b| b.id.clone()).collect();
+        // Typing in a callout or a quote: in it; pasted after it when it is only selected.
+        let into = self.frame_of(page, &after)
+            && self
+                .session()
+                .is_some_and(|s| s.library.editing.as_ref().is_some_and(|e| e.block == after));
+        let replace = replace && !into;
         self.lib_change(
             page,
             |d| {
-                let mut at = after.clone();
+                let mut at = if into {
+                    Place::FirstIn(after.clone())
+                } else {
+                    Place::After(after.clone())
+                };
                 for b in &made {
-                    d.insert(Place::After(at.clone()), b)?;
-                    at = b.id.clone();
+                    d.insert(at, b)?;
+                    at = Place::After(b.id.clone());
                 }
                 if replace {
                     d.remove(&after)?;
@@ -4073,15 +4375,20 @@ impl CleisApp {
             ids.push(rest.id.clone());
             blocks.push(rest);
         }
-        let drop_empty = head.is_empty() && !blocks.is_empty();
+        let into = b.kind.frames();
+        let drop_empty = head.is_empty() && !blocks.is_empty() && !into;
         self.lib_change(
             page,
             |d| {
                 d.set_text(&block, &head_src)?;
-                let mut after = block.clone();
+                let mut at = if into {
+                    Place::FirstIn(block.clone())
+                } else {
+                    Place::After(block.clone())
+                };
                 for x in &blocks {
-                    d.insert(Place::After(after.clone()), x)?;
-                    after = x.id.clone();
+                    d.insert(at, x)?;
+                    at = Place::After(x.id.clone());
                 }
                 if drop_empty {
                     d.remove(&block)?;
@@ -4206,6 +4513,14 @@ impl CleisApp {
     }
 
     /// A line of the "/" menu picked.
+    /// Whether `block` is a callout or a quote.
+    fn frame_of(&mut self, page: PageId, block: &str) -> bool {
+        self.session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(block))
+            .is_some_and(|b| b.kind.frames())
+    }
+
     pub fn choose_pick(
         &mut self,
         page: PageId,
@@ -4214,6 +4529,31 @@ impl CleisApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 22/12/2026: in a callout or a quote, "/" puts the block in it (it turned the callout
+        // itself into a heading or a toggle); "Turn into" changes what it is.
+        if self.frame_of(page, block) {
+            let nb = Block::new(BlockKind::Text, "");
+            let id = nb.id.clone();
+            self.lib_batch(|this| {
+                if let Some(s) = this.session() {
+                    s.library.slash = None;
+                    s.library.editing = None;
+                }
+                this.lib_change(
+                    page,
+                    |d| {
+                        d.set_text(block, "")?;
+                        d.insert(Place::FirstIn(block.to_owned()), &nb)
+                    },
+                    cx,
+                );
+                this.edit_block(page, &id, Some(0), window, cx);
+                if p != Pick::Kind(BlockKind::Text) {
+                    this.choose_pick(page, &id, p, window, cx);
+                }
+            });
+            return;
+        }
         match p {
             Pick::Kind(BlockKind::Grid) => {
                 if let Some(s) = self.session() {
@@ -4307,7 +4647,7 @@ impl CleisApp {
                         super::lib_files::UploadTo {
                             space,
                             parent: Some(page),
-                            blocks: Some((page, Some(block.to_owned()))),
+                            blocks: Some((page, Some(Place::After(block.to_owned())))),
                         },
                         cx,
                     );
@@ -4529,7 +4869,7 @@ impl CleisApp {
     /// Blocks dropped beside `to`: moved there in their order (D-155).
     /// A block let go anywhere on the page (not over a block): where the line showed, if any.
     pub fn drop_blocks_at_line(&mut self, page: PageId, d: &BlockDrag, cx: &mut Context<Self>) {
-        let Some((to, above)) = self
+        let Some((to, side)) = self
             .session()
             .and_then(|s| s.library.block_drop.take())
             .map(|x| (x.0, x.2))
@@ -4537,7 +4877,7 @@ impl CleisApp {
             cx.notify();
             return;
         };
-        self.drop_blocks(page, d, &to, above, cx);
+        self.drop_blocks(page, d, &to, side, cx);
     }
 
     pub fn drop_blocks(
@@ -4545,31 +4885,87 @@ impl CleisApp {
         page: PageId,
         d: &BlockDrag,
         to: &str,
-        above: bool,
+        side: Side,
         cx: &mut Context<Self>,
     ) {
         if let Some(s) = self.session() {
             s.library.block_drop = None;
         }
         // Not onto one of them, nor into one of them.
-        let inside = d
-            .all
-            .iter()
-            .any(|b| b.id == to || flatten(&b.children).iter().any(|c| c.id == to));
+        let inside = d.all.iter().any(|b| b.id == to || holds_id(b, to));
         if d.page != page || inside {
             cx.notify();
             return;
         }
         let ids: Vec<String> = d.all.iter().map(|b| b.id.clone()).collect();
         let to = to.to_owned();
+        // In a media folder (22/12/2026): the files leave the page for the folder shown.
+        let folder = self.session().and_then(|s| {
+            let b = s.library.nodes.get(&page)?.doc.block(&to)?;
+            (side == Side::In && b.kind == BlockKind::Folder)
+                .then(|| super::lib_files::folder_shown(s, &b))
+                .flatten()
+        });
+        if let Some((_, at)) = folder {
+            let files: Vec<PageId> = d
+                .all
+                .iter()
+                .filter_map(super::lib_files::held_by_folder)
+                .collect();
+            self.lib_batch(|a| {
+                for f in files {
+                    a.move_page_into(f, Some(at), cx);
+                    // Shown here without being this page's: gone from it too, once moved.
+                    let moved = a
+                        .session()
+                        .and_then(|s| s.library.nodes.get(&f))
+                        .is_some_and(|n| n.meta.parent == Some(at));
+                    if moved {
+                        a.unshow_page(f, Some(page), cx);
+                    }
+                }
+            });
+            cx.notify();
+            return;
+        }
+        // In code (22/12/2026): their text joins its lines, as code holds nothing else.
+        let code = self
+            .session()
+            .and_then(|s| s.library.nodes.get(&page))
+            .and_then(|n| n.doc.block(&to))
+            .filter(|b| side == Side::In && b.kind == BlockKind::Code);
+        if let Some(code) = code {
+            let Some(lines) = code_lines(&d.all) else {
+                cx.notify();
+                return;
+            };
+            let mut text = code.text.clone();
+            for l in lines {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&l);
+            }
+            // Its box, if typed in, is made again with the new lines.
+            self.stop_editing(cx);
+            self.lib_change(
+                page,
+                |doc| {
+                    doc.set_text(&to, &text)?;
+                    for id in &ids {
+                        doc.remove(id)?;
+                    }
+                    Ok(())
+                },
+                cx,
+            );
+            cx.notify();
+            return;
+        }
         self.lib_change(
             page,
             |doc| {
-                let mut place = if above {
-                    Place::Before(to.clone())
-                } else {
-                    Place::After(to.clone())
-                };
+                let mut place = side.place(to.clone());
                 for id in &ids {
                     doc.move_to(id, place)?;
                     place = Place::After(id.clone());
@@ -5516,9 +5912,7 @@ fn grid_block(
             .invisible()
             .group_hover(group.clone(), |d| d.visible())
             .child(icon("plus", 12., t.text_muted))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tr(tip)).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::ui::tooltip(tr(tip), window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if horizontal {
                     this.grid_add_col(page, &gid, usize::MAX, window, cx);
@@ -5689,9 +6083,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
         btn(id, on)
             .font_weight(W_STRONG)
             .child(g)
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tr(tip)).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::ui::tooltip(tr(tip), window, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -5713,6 +6105,8 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
         )
     };
     let mut bar = div()
+        .relative()
+        .child(crate::ui::cover())
         .id("lib-text-bar")
         .occlude()
         .h(px(36.))
@@ -5741,10 +6135,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             .child(
                 btn("link-remove", false)
                     .child(icon("x", 13., t.text_muted))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Remove the link"))
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Remove the link"), window, cx))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
@@ -5770,10 +6161,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             .child(
                 menu_btn("link", TextMenu::Link, cx)
                     .child(icon("link", 14., t.text))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Link · Ctrl+K"))
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Link · Ctrl+K"), window, cx))
                     .test_support(),
             )
             .child(sep())
@@ -5796,10 +6184,7 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
             .child(
                 btn("code", rich.has(sel.clone(), &Mark::Code))
                     .child(icon("code", 14., t.text))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Code · Ctrl+E"))
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Code · Ctrl+E"), window, cx))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
@@ -5814,19 +6199,14 @@ pub fn text_bar(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Option<A
                 menu_btn("size", TextMenu::Size, cx)
                     .child(icon("textSize", 15., t.text))
                     .child(icon("chevron", 12., t.text_muted))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Text size"))
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Text size"), window, cx))
                     .test_support(),
             )
             .child(
                 menu_btn("color", TextMenu::Color, cx)
                     .child(div().font_weight(W_STRONG).underline().child("A"))
                     .child(icon("chevron", 12., t.text_muted))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tr("Colour")).build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::ui::tooltip(tr("Colour"), window, cx))
                     .test_support(),
             );
     }
@@ -6091,27 +6471,54 @@ impl CleisApp {
         self.lib_change(page, |d| d.set_view(&grid, Some(&v)), cx);
     }
 
-    /// A page dropped in another: a link block to it, under `after` (or last).
+    /// A page dropped in another: a link block to it, at `place` (or last). A file, or a
+    /// folder's tile (22/12/2026), shows itself there; taken out of its media folder, it is the
+    /// page's.
     pub fn drop_page_link(
         &mut self,
         page: PageId,
-        after: Option<String>,
-        dragged: PageId,
+        place: Option<Place>,
+        dragged: &super::library::PageDrag,
         cx: &mut Context<Self>,
     ) {
-        if let Some(s) = self.session() {
-            s.library.drop_on = None;
-        }
-        if dragged == page {
+        let id = dragged.id;
+        let Some(s) = self.session() else { return };
+        s.library.drop_on = None;
+        s.library.files.drop_at = None;
+        if id == page {
             return;
         }
-        let mut b = Block::new(BlockKind::Link, "");
-        b.target = Some(Target::Page(dragged).key());
-        let place = match after {
-            Some(a) => Place::After(a),
-            None => Place::End,
+        let place = place.unwrap_or(Place::End);
+        let kind = s.library.nodes.get(&id).map(|n| n.meta.kind);
+        let mut b = match kind {
+            Some(NodeKind::File) => Block::new(BlockKind::File, ""),
+            Some(NodeKind::Folder) if dragged.tile => Block::new(BlockKind::Folder, ""),
+            _ => Block::new(BlockKind::Link, ""),
         };
-        self.lib_change(page, |d| d.insert(place, &b), cx);
+        b.target = Some(Target::Page(id).key());
+        if b.kind == BlockKind::File {
+            b.view = super::lib_files::shown_as(s, id);
+        }
+        // Out of the folder that held it, in the same space only; elsewhere the page shows it
+        // where it stays.
+        let out = b.kind != BlockKind::Link
+            && !super::library::path_of(&s.library, page).contains(&id)
+            && s.library.nodes.get(&id).is_some_and(|n| {
+                n.meta.parent != Some(page)
+                    && Some(n.space) == s.library.nodes.get(&page).map(|p| p.space)
+                    && n.meta
+                        .parent
+                        .and_then(|p| s.library.nodes.get(&p))
+                        .is_some_and(|p| p.meta.kind == NodeKind::Folder)
+            });
+        self.lib_batch(|a| {
+            // Shown first, then the page's: undone the other way round, the file is back in
+            // its folder before the page stops showing it (else it went to the trash).
+            a.lib_change(page, |d| d.insert(place, &b), cx);
+            if out {
+                a.lib_change(id, |d| d.set_parent(Some(page)), cx);
+            }
+        });
         cx.notify();
     }
 
@@ -6451,13 +6858,23 @@ fn owner_toggle(blocks: &[Block], id: &str) -> Option<String> {
 }
 
 fn owner_kind(blocks: &[Block], id: &str) -> Option<BlockKind> {
-    for b in blocks {
+    owner_of(blocks, id).map(|b| b.kind)
+}
+
+/// The block whose children hold `id` directly.
+fn owner_of<'a>(blocks: &'a [Block], id: &str) -> Option<&'a Block> {
+    blocks.iter().find_map(|b| {
         if b.children.iter().any(|c| c.id == id) {
-            return Some(b.kind);
+            return Some(b);
         }
-        if let Some(k) = owner_kind(&b.children, id) {
-            return Some(k);
-        }
-    }
-    None
+        owner_of(&b.children, id).or_else(|| b.tabs.iter().find_map(|t| owner_of(&t.children, id)))
+    })
+}
+
+/// Whether `id` is somewhere in `b`, folded or not.
+fn holds_id(b: &Block, id: &str) -> bool {
+    b.children
+        .iter()
+        .chain(b.tabs.iter().flat_map(|t| t.children.iter()))
+        .any(|c| c.id == id || holds_id(c, id))
 }

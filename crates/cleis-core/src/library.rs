@@ -328,6 +328,10 @@ impl BlockKind {
     pub fn has_tabs(self) -> bool {
         matches!(self, BlockKind::Tabs | BlockKind::Columns)
     }
+    /// A frame that holds any other blocks under its own text (22/12/2026): a callout, a quote.
+    pub fn frames(self) -> bool {
+        matches!(self, BlockKind::Callout | BlockKind::Quote)
+    }
     /// Enter at the end of such a block makes another of the same kind (a list goes on).
     /// A list item: it may hold a list of its own (Tab after Enter, 07/12/2026).
     pub fn is_list(self) -> bool {
@@ -406,8 +410,32 @@ pub fn blocks_markdown_with(blocks: &[Block], more: &dyn Fn(&Block) -> Vec<Strin
                 BlockKind::Task => {
                     format!("{pad}- [{}] {text}", if b.checked { "x" } else { " " })
                 }
-                BlockKind::Quote => format!("> {text}"),
-                BlockKind::Callout => format!("> {} {text}", b.icon.as_deref().unwrap_or("💡")),
+                BlockKind::Quote | BlockKind::Callout => {
+                    let mut held = match b.kind {
+                        BlockKind::Callout => {
+                            vec![
+                                format!("{} {text}", b.icon.as_deref().unwrap_or("💡"))
+                                    .trim_end()
+                                    .to_owned(),
+                            ]
+                        }
+                        _ if text.is_empty() && !b.children.is_empty() => vec![],
+                        _ => vec![text.clone()],
+                    };
+                    // What it holds, in the same frame.
+                    walk(&mut held, &b.children, 0, more);
+                    for l in held.join("\n").lines() {
+                        out.push(if l.is_empty() {
+                            ">".into()
+                        } else {
+                            format!("> {l}")
+                        });
+                    }
+                    if held.join("").is_empty() {
+                        out.push(">".into());
+                    }
+                    continue;
+                }
                 BlockKind::Code => format!("```\n{}\n```", b.text),
                 BlockKind::Equation => format!("$$\n{}\n$$", b.text),
                 BlockKind::Bookmark => match &b.target {
@@ -2076,6 +2104,26 @@ impl PageDoc {
                 write_block(&c, 0, &Block::new(BlockKind::Text, ""))?;
             }
         }
+        // A frame turned into something that holds nothing: what was in it comes after it.
+        if !(kind.frames()
+            || kind.is_list()
+            || matches!(
+                kind,
+                BlockKind::Toggle | BlockKind::Grid | BlockKind::Row | BlockKind::Synced
+            ))
+            && let Some(c) = list_of(&m, "children")
+            && !c.is_empty()
+            && let Some((l, i, _)) = find_in(&self.blocks_list(), id)
+        {
+            let held: Vec<Block> = (0..c.len())
+                .filter_map(|k| map_at(&c, k))
+                .map(|x| read_block(&x))
+                .collect();
+            c.delete(0, c.len())?;
+            for (k, b) in held.iter().enumerate() {
+                write_block(&l, i + 1 + k, b)?;
+            }
+        }
         self.doc.commit();
         Ok(())
     }
@@ -2207,9 +2255,10 @@ impl PageDoc {
         let Some(prev) = map_at(&l, i - 1) else {
             return Ok(false);
         };
-        // Into a toggle above, or a list item into the list item above (a sub-list).
+        // Into a toggle, a callout or a quote above, or a list item into the list item above (a sub-list).
         let above = BlockKind::from_key(&get_str(&prev, "type").unwrap_or_default());
-        let fits = above == BlockKind::Toggle || (above.is_list() && b.kind.is_list());
+        let fits =
+            above == BlockKind::Toggle || above.frames() || (above.is_list() && b.kind.is_list());
         if !fits {
             return Ok(false);
         }
@@ -2976,6 +3025,37 @@ mod tests {
         assert!(p.indent(&n, true).unwrap());
         assert_eq!(p.blocks()[1].text, "Close");
         assert_eq!(p.blocks()[2].id, b);
+    }
+
+    /// 22/12/2026: a callout holds any block; Tab puts the line below in it, turned into text it
+    /// leaves what it held after it; written in Markdown in its frame, read back from it.
+    #[test]
+    fn callout_holds_blocks() {
+        let p = PageDoc::new(PageId::new(), NodeKind::Page, "Doc", None);
+        let c = p
+            .insert(Place::End, &Block::new(BlockKind::Callout, "Note"))
+            .unwrap();
+        let h = p
+            .insert(
+                Place::FirstIn(c.clone()),
+                &Block::new(BlockKind::H2, "Plan"),
+            )
+            .unwrap();
+        let x = p
+            .insert(Place::End, &Block::new(BlockKind::Bullet, "One"))
+            .unwrap();
+        assert!(p.indent(&x, false).unwrap());
+        let b = p.block(&c).unwrap();
+        assert_eq!(b.children.len(), 2);
+        let md = blocks_markdown(&p.blocks());
+        assert_eq!(md, "> 💡 Note\n> ## Plan\n> - One");
+        let back = crate::import_notion::pasted_blocks(&md);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].children[0].kind, BlockKind::H2);
+        assert_eq!(back[0].children[1].kind, BlockKind::Bullet);
+        p.set_kind(&c, BlockKind::Text).unwrap();
+        let ids: Vec<String> = p.blocks().iter().map(|b| b.id.clone()).collect();
+        assert_eq!(ids, [c, h, x], "nothing lost");
     }
 
     /// 10/12/2026: a toggle heading keeps its children, reads as a heading, exports as one;

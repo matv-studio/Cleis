@@ -357,10 +357,7 @@ pub fn page(
                 .when(active, |d| d.bg(t.accent_soft))
                 .hover(|d| d.bg(t.surface_hover))
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(
-                        "Join or create another organization",
-                    )
-                    .build(window, cx)
+                    crate::ui::tooltip("Join or create another organization", window, cx)
                 })
                 .child(icon("plus", 16., t.text_muted))
                 .child(tr("Add an organization"))
@@ -449,8 +446,7 @@ fn toggle(
 fn navigation_section(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
     let tip = |text: &'static str| {
         move |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
-            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr_dynamic(text))
-                .build(window, cx)
+            crate::ui::tooltip(crate::i18n::tr_dynamic(text), window, cx)
         }
     };
     let has_org = s.all_orgs().next().is_some();
@@ -1292,13 +1288,11 @@ fn swatches(s: &Session, p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>
             .when(on, |d| d.border(px(1.5)).border_color(t.text_muted));
         d = d.child(
             ring.child(
-                sw.tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_prefs(move |p| p.accent = hex.map(str::to_owned), cx);
-                }))
-                .test_support(),
+                sw.tooltip(move |window, cx| crate::ui::tooltip(tip.clone(), window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_prefs(move |p| p.accent = hex.map(str::to_owned), cx);
+                    }))
+                    .test_support(),
             ),
         );
     }
@@ -1828,9 +1822,7 @@ fn scope_buttons(p: &Preferences, t: &Tokens, cx: &mut Context<CleisApp>) -> Div
                 .when(on, |d| d.text_color(t.accent_text))
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(label))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::ui::tooltip(tip, window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.update_prefs(move |p| p.accent_scope = scope, cx);
                 }))
@@ -1912,7 +1904,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 .when(!on, |d| d.text_color(t.text_muted))
                 .child(crate::i18n::tr_owned(label))
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    crate::ui::tooltip(tip, window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.update_prefs(move |p| p.autofill.method = m, cx);
@@ -2096,10 +2088,7 @@ fn autofill(s: &Session, ax: (bool, bool), t: &Tokens, cx: &mut Context<CleisApp
                 )
                 .child(
                     icon_button(SharedString::from(format!("unlink-{i}")), t, "x", true)
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tr("Unlink"))
-                                .build(window, cx)
-                        })
+                        .tooltip(|window, cx| crate::ui::tooltip(tr("Unlink"), window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.unlink_app(id, prog.clone(), cx);
                         }))

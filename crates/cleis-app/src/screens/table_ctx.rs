@@ -657,7 +657,7 @@ fn void_menu(
 }
 
 fn tip(text: String) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| crate::ui::tooltip(text.clone(), window, cx)
 }
 
 /// The rows a view shows (the whole table without one).

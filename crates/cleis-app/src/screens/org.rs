@@ -566,9 +566,7 @@ fn tip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
     let text: SharedString = text.into();
-    move |window, cx| {
-        gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr_dynamic(&text)).build(window, cx)
-    }
+    move |window, cx| crate::ui::tooltip(crate::i18n::tr_dynamic(&text), window, cx)
 }
 
 pub type Pick = Rc<dyn Fn(&mut CleisApp, usize, &mut Context<CleisApp>)>;

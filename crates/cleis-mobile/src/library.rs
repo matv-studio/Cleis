@@ -1493,10 +1493,7 @@ fn block_view(
             .pl(px(12.))
             .border_l_2()
             .border_color(t.line_strong)
-            .text_color(t.muted)
-            .cursor_pointer()
-            .child(styled(&b.text, t))
-            .on_click(tap(page, bid.clone(), cx))
+            .child(framed(s, page, b, t, cx).text_color(t.muted))
             .test_support()
             .into_any_element(),
         BlockKind::Callout => div()
@@ -1510,10 +1507,8 @@ fn block_view(
             .bg(t.surface)
             .flex()
             .gap(px(8.))
-            .cursor_pointer()
             .child(div().child(b.icon.clone().unwrap_or_else(|| "💡".into())))
-            .child(div().flex_1().min_w_0().child(styled(&b.text, t)))
-            .on_click(tap(page, bid.clone(), cx))
+            .child(framed(s, page, b, t, cx).flex_1().min_w_0())
             .test_support()
             .into_any_element(),
         BlockKind::Code => div()
@@ -1755,6 +1750,30 @@ fn size_text(n: u64) -> String {
     } else {
         format!("{:.1} MB", n as f64 / (1024. * 1024.))
     }
+}
+
+/// A callout's or a quote's text, then what it holds (22/12/2026).
+fn framed(s: &Session, page: PageId, b: &Block, t: &Tokens, cx: &mut Context<MobileApp>) -> Div {
+    let own = !b.text.is_empty() || b.children.is_empty();
+    div()
+        .when(own, |d| {
+            d.child(
+                div()
+                    .id(SharedString::from(format!("m-frame-text-{}", b.id)))
+                    .cursor_pointer()
+                    .child(styled(&b.text, t))
+                    .on_click(tap(page, b.id.clone(), cx))
+                    .test_support(),
+            )
+        })
+        .when(!b.children.is_empty(), |d| {
+            // Its lines keep their own margin: taken back, the frame has one.
+            d.child(
+                div()
+                    .ml(px(-14.))
+                    .child(blocks_view(s, page, &b.children, 0, t, cx)),
+            )
+        })
 }
 
 fn blocks_view(

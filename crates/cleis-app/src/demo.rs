@@ -3286,6 +3286,60 @@ pub fn library_shot(
                 app.open_page(p, window, cx);
             }
         }
+        // 22/12/2026: what a callout and a quote hold; `callouts-drop`: a block dragged in.
+        "callouts" | "callouts-drop" => {
+            if let Some(p) = find(app, "Notes") {
+                use cleis_core::library::{Block, BlockKind, Place, Target};
+                let of = |k: BlockKind, t: &str| Block::new(k, t);
+                let mut file = of(BlockKind::File, "");
+                if let Some(f) = find(app, "Spring brief v3.pdf") {
+                    file.target = Some(Target::Page(f).key());
+                    file.view = Some("card".into());
+                }
+                let mut one = of(BlockKind::Callout, "").with_children(vec![
+                    of(BlockKind::H2, "Before the shoot"),
+                    of(BlockKind::Text, "The lobby is ours from 8 am."),
+                    of(BlockKind::Toggle, "Who brings what").with_children(vec![
+                        of(BlockKind::Bullet, "Camera kit"),
+                        of(BlockKind::Bullet, "Two lights"),
+                    ]),
+                    file,
+                ]);
+                one.icon = Some("💡".into());
+                let two = of(BlockKind::Callout, "Its own text, then a list")
+                    .with_children(vec![of(BlockKind::Task, "Call the caterer")]);
+                let quote = of(BlockKind::Quote, "What the client said").with_children(vec![
+                    of(BlockKind::Bullet, "Warmer light"),
+                    of(BlockKind::Bullet, "No music under the voice"),
+                ]);
+                let moved = of(BlockKind::H3, "A heading on its way");
+                let m = moved.clone();
+                app.lib_change(
+                    p,
+                    |d| {
+                        for b in d.blocks() {
+                            d.remove(&b.id)?;
+                        }
+                        for b in [&one, &two, &quote, &moved] {
+                            d.insert(Place::End, b)?;
+                        }
+                        Ok(())
+                    },
+                    cx,
+                );
+                app.open_page(p, window, cx);
+                if what == "callouts-drop"
+                    && let Some(s) = app.session()
+                {
+                    s.library.block_drop = Some((
+                        quote.id.clone(),
+                        m.id.clone(),
+                        crate::screens::page_blocks::Side::In,
+                        vec![m],
+                    ));
+                }
+            }
+        }
         "rich" | "textbar" | "grid-menu" => {
             if let Some(p) = find(app, "Camera kit") {
                 app.open_page(p, window, cx);

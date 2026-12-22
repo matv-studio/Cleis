@@ -433,8 +433,7 @@ impl Render for QuickAccess {
                                 .id(SharedString::from(format!("qa-why-{i}")))
                                 .child(chip(&t, Tone::Neutral, crate::i18n::tr(label), false))
                                 .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tr(tip))
-                                        .build(window, cx)
+                                    crate::ui::tooltip(crate::i18n::tr(tip), window, cx)
                                 }),
                         )
                     })
@@ -539,8 +538,7 @@ impl Render for QuickAccess {
                             div()
                                 .id("qa-context")
                                 .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                        .build(window, cx)
+                                    crate::ui::tooltip(tip.clone(), window, cx)
                                 })
                                 .child(chip(&t, Tone::Auto, label, false)),
                         )

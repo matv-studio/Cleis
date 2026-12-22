@@ -4539,3 +4539,35 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
   - Dossier partagé (sans serveur) : pas d'espace unique ni de `claim_spaces`.
   - En suspens : serveur d'avant 0.5.10 : tout marche, sans les espaces uniques ni la reprise
     d'un élément effacé.
+
+- **D-311 (22/12/2026) — Stack : ce qu'un callout tient, pages HTML sous l'interface, médias
+  glissés, vignettes et taille du lecteur** (demandes de 10:27, 10:33, 10:38, 10:43).
+  - Callout et citation tiennent tout bloc (`BlockKind::frames`, `Block::children`, dessinés
+    par `page_blocks::held`) : « / », un raccourci Markdown, un collage y mettent le bloc (« / »
+    transformait le callout lui-même) ; Turn into change toujours le bloc. Entrée reste dans le
+    callout, une dernière ligne vide en sort. Devenu un texte, il rend ce qu'il tenait après
+    lui. Un callout sans texte à lui ne montre pas sa ligne vide. Markdown : `> ` devant chaque
+    ligne, relu ; import Notion : le contenu d'un callout reste dedans.
+  - Glisser : `Side::{Above, Below, In}` (`landing`), pour un bloc, un fichier de l'ordinateur
+    ou une page. Dans un bloc de code, le texte des blocs rejoint ses lignes (le code ne tient
+    que du texte) ; un bloc sans texte se pose à côté. Un fichier dans un callout, une bascule ou une
+    colonne ne part plus à la corbeille (`files_follow` ne lisait que le premier niveau).
+  - Pages HTML : une vue web du système est toujours au-dessus de la fenêtre. La liste des menus
+    à la main (`menu_open`) en oubliait (clic droit, « / », dialogues). Désormais tout ce qui
+    flotte porte `ui::cover()` et note sa place au dessin ; `code_view::follow_webs`, dernier
+    dessiné, découpe la vue web à ces places (Windows : région ; Mac : cachée). Pas de liste.
+  - Clavier : une vue web cliquée (ou créée) garde le clavier ; `focus_parent` au clic dans
+    Cleis et avant de la retirer, `with_focused(false)` à la création.
+  - Médias : `PageDrag::tile` (vignette d'un dossier) et `BlockDrag` sur le fichier lui-même
+    (plus seulement sa poignée) ; dans un dossier média, le fichier quitte la page ; sorti,
+    il est à la page ; un Ctrl+Z.
+  - Vignettes : `lib_files::tile_picture` ; HTML dessiné par la vue web du système, hors de vue
+    (`cleis_webview::Shot`), les autres par `lib_glance` (tuiles, bande du lecteur).
+  - Lecteur : 85 % de la zone, au ratio de l'image, du film ou de la page d'un PDF, sinon de
+    la zone (`pop_size`) ; une taille donnée à la main vaut pour ce fichier seulement
+    (`viewer_size` retiré des préférences). Une petite image reste nette (100 % au plus).
+  - Colonnes Trades et Labels des Contacts : larges comme la fiche la plus chargée de la liste
+    (`tags_width`), jamais coupées ; une largeur plus grande donnée à la main est gardée.
+  - Bord des volets : peint en dernier, il prenait les clics du lecteur, plus large désormais
+    (`ui::edges_off` tant que le lecteur est ouvert).
+  - En suspens : sur Mac, une page HTML se cache entière sous un menu (pas de région).

@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-310,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-311,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -808,8 +808,8 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   chaque import : recliquer `tab-Settings`).
 - HTML vivant dans une page (D-254) : `ensure_inline_web` (appelé par `main.rs` après
   `ensure_viewer_web`) lit `Files::inline_places` (bornes posées au dessin de la fenêtre
-  d'aperçu) et tient `inline_webs` ; vue cachée dès qu'elle n'est pas entière dans
-  `page_scroll` ou que quelque chose la couvre. Jamais `Page::new` au dessin (`inline_making`).
+  d'aperçu) et tient `inline_webs`, coupée par le défilement et par ce qui flotte (D-311).
+  Jamais `Page::new` au dessin (`inline_making`).
 - Mise à jour du serveur (D-255) : le suivi lit `/v1/hello` et `/v1/server-update` par
   `conn.client.get`, jamais par `Conn::retry` (qui se reconnecte et demande un code). Paquet
   nommé dans le journal : `selfupdate::named_in_zip`.
@@ -1053,3 +1053,12 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `what_the_organization_shares_is_kept_for_all`.
 - Place du conteneur : quand il manque de la place, `cargo clean -p` sur nos crates (les vieilles
   variantes de cleis-core et seamline-server pesaient 9 Go), jamais `out` à la main.
+- Ce qui flotte (D-311) : tout élément posé par-dessus la fenêtre porte `ui::cover()` (déjà dans
+  `menu_box`, `scrim`, `pick_bar`, la barre de texte, les messages ; info-bulle :
+  `ui::tooltip`, jamais `Tooltip::new(...).build` seul), sinon une page HTML le recouvre. Vues
+  web placées après le dessin (`code_view::follow_webs`). Sur un vrai PC :
+  `cargo run -p cleis-webview --example check`.
+- Callout, citation (D-311) : blocs tenus dans `Block::children` ; tout parcours des blocs d'une
+  page prend `flatten` / `every_block`, jamais `n.blocks` seul. Dépôt : `Side`, `landing`.
+  Démo `--lib callouts|callouts-drop` ; essais `callouts_quotes_and_code_take_blocks`,
+  `files_dragged_in_and_out_of_a_media_folder`.
