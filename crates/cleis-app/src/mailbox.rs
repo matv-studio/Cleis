@@ -156,12 +156,44 @@ pub fn folders(m: &Mailbox) -> Result<Vec<(String, String)>, String> {
                 &format!("{api}{base}/contactFolders?$top=200"),
                 None,
             )?;
-            for f in v["value"].as_array().into_iter().flatten() {
-                out.push((
-                    f["id"].as_str().unwrap_or_default().to_owned(),
-                    f["displayName"].as_str().unwrap_or_default().to_owned(),
-                ));
+            // 22/12/2026 (user's report: folders not found): Graph lists the folders right
+            // under Contacts only; the ones under them are asked one level at a time (three
+            // levels, 500 folders at most; a level that cannot be read is skipped).
+            let mut level: Vec<(String, String)> = v["value"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|f| {
+                    (
+                        f["id"].as_str().unwrap_or_default().to_owned(),
+                        f["displayName"].as_str().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect();
+            for _ in 0..3 {
+                let mut next = vec![];
+                for (id, _) in &level {
+                    if out.len() + next.len() >= 500 || id.is_empty() {
+                        break;
+                    }
+                    let url = format!("{api}{base}/contactFolders/{id}/childFolders?$top=200");
+                    let Ok(v) = call(m, "GET", &url, None) else {
+                        continue;
+                    };
+                    for f in v["value"].as_array().into_iter().flatten() {
+                        next.push((
+                            f["id"].as_str().unwrap_or_default().to_owned(),
+                            f["displayName"].as_str().unwrap_or_default().to_owned(),
+                        ));
+                    }
+                }
+                out.append(&mut level);
+                if next.is_empty() {
+                    break;
+                }
+                level = next;
             }
+            out.append(&mut level);
         }
         Service::Google => {
             out.push((MY_CONTACTS.to_owned(), "Contacts".to_owned()));

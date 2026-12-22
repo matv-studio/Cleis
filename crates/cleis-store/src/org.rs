@@ -763,6 +763,43 @@ mod tests {
         assert!(a.entries().unwrap().is_empty());
     }
 
+    /// 22/12/2026 (a mailbox's record refused again and again): a record received from another
+    /// computer whose clock is ahead is changed here after it, never "older than the server's
+    /// copy" because of this computer's clock.
+    #[test]
+    fn a_change_is_dated_after_the_copy_it_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a =
+            Vault::create(&d.path().join("a"), "pw", KdfParams::insecure_for_tests()).unwrap();
+        let info = SpaceInfo {
+            id: SpaceId::new(),
+            name: "General".into(),
+            kind: SpaceKind::Organization,
+            mode: EncryptionMode::Standard,
+            for_contacts: false,
+            unfiled: false,
+            icon: None,
+            calendar: false,
+            admin: false,
+            billing: false,
+            app: None,
+            library: false,
+        };
+        a.create_org_space("org1", info.clone()).unwrap();
+        let e = Entry::new(info.id, "Mail");
+        a.put_entry(&e).unwrap();
+        // The server's copy, from a computer ten minutes ahead.
+        let mut rows = a.org_dirty("org1").unwrap();
+        let ahead = rows[0].changed + 600_000;
+        rows.iter_mut().for_each(|r| r.changed = ahead);
+        a.org_apply(&rows, &[]).unwrap();
+        assert!(a.org_dirty("org1").unwrap().is_empty());
+        a.put_entry(&e).unwrap();
+        let mine = a.org_dirty("org1").unwrap();
+        assert_eq!(mine.len(), 1);
+        assert!(mine[0].changed > ahead, "dated after the copy it changes");
+    }
+
     /// 21/12/2026: a change the server refused is not sent again at each sync.
     #[test]
     fn refused_row_not_sent_again() {

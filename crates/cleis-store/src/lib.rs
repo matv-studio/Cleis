@@ -690,7 +690,8 @@ impl Vault {
         self.conn.execute(
             &format!("INSERT INTO {db}.records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES (?1, ?2, ?3, ?4, ?7, ?5, NULL, ?6)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
-               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed"),
+               rev = records.rev + 1, updated = excluded.updated, deleted = NULL,
+               changed = MAX(excluded.changed, records.changed + 1)"),
             params![kind, id, space.to_string(), sealed, updated, now_ms(), rev + 1],
         )?;
         // Written again after being erased (Ctrl+Z in the calendar): no longer erased.
@@ -735,7 +736,7 @@ impl Vault {
     fn soft_delete(&self, kind: &str, id: &str, at: i64) -> Result<bool> {
         let mut n = 0;
         for db in DBS {
-            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = ?3, rev = rev + 1, changed = ?4 WHERE kind = ?1 AND id = ?2 AND deleted IS NULL"), params![kind, id, at, now_ms()])?;
+            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = ?3, rev = rev + 1, changed = MAX(?4, changed + 1) WHERE kind = ?1 AND id = ?2 AND deleted IS NULL"), params![kind, id, at, now_ms()])?;
         }
         Ok(n == 1)
     }
@@ -743,7 +744,7 @@ impl Vault {
     fn restore(&self, kind: &str, id: &str) -> Result<bool> {
         let mut n = 0;
         for db in DBS {
-            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = NULL, rev = rev + 1, changed = ?3 WHERE kind = ?1 AND id = ?2 AND deleted IS NOT NULL"), params![kind, id, now_ms()])?;
+            n += self.conn.execute(&format!("UPDATE {db}.records SET deleted = NULL, rev = rev + 1, changed = MAX(?3, changed + 1) WHERE kind = ?1 AND id = ?2 AND deleted IS NOT NULL"), params![kind, id, now_ms()])?;
         }
         Ok(n == 1)
     }
@@ -1004,7 +1005,8 @@ impl Vault {
         self.conn.execute(
             &format!("INSERT INTO {db}.records(kind, id, space, sealed, rev, updated, deleted, changed) VALUES ('blob', ?1, ?2, ?3, 1, ?4, NULL, ?5)
              ON CONFLICT(kind, id) DO UPDATE SET space = excluded.space, sealed = excluded.sealed,
-               rev = records.rev + 1, updated = excluded.updated, deleted = NULL, changed = excluded.changed"),
+               rev = records.rev + 1, updated = excluded.updated, deleted = NULL,
+               changed = MAX(excluded.changed, records.changed + 1)"),
             params![id, space.to_string(), sealed, cleis_core::now(), now_ms()],
         )?;
         for db in DBS {
@@ -1486,7 +1488,7 @@ impl Vault {
             let plain = zeroize::Zeroizing::new(serde_json::to_vec(&v)?);
             let resealed = seal(&new, &aad(kind, rid, &move_to), &plain)?;
             self.conn.execute(
-                "UPDATE main.records SET space = ?3, sealed = ?4, rev = rev + 1, changed = ?5 WHERE kind = ?1 AND id = ?2",
+                "UPDATE main.records SET space = ?3, sealed = ?4, rev = rev + 1, changed = MAX(?5, changed + 1) WHERE kind = ?1 AND id = ?2",
                 params![kind, rid, move_to.to_string(), resealed, now],
             )?;
         }
