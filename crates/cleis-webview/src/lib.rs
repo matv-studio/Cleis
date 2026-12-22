@@ -259,7 +259,9 @@ impl Shot {
                 }))
                 .with_devtools(false)
                 .with_focused(false)
-                .with_autoplay(false)
+                // On Windows every web view of Cleis shares one browser, which refuses a view
+                // with other settings (0x8007139F): the same as `Page`, muted below instead.
+                .with_autoplay(cfg!(windows))
                 .with_background_color(bg)
                 // The page itself, and nowhere else.
                 .with_navigation_handler(move |_| !first.replace(true))
@@ -271,6 +273,16 @@ impl Shot {
                 })
                 .build_as_child(window)
                 .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+                use windows::core::Interface;
+                use wry::WebViewExtWindows;
+                if let Ok(v) = view.webview().cast::<ICoreWebView2_8>() {
+                    #[allow(unsafe_code)]
+                    let _ = unsafe { v.SetIsMuted(true) };
+                }
+            }
             Ok(Shot {
                 view,
                 loaded,

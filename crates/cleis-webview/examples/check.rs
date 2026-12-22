@@ -85,7 +85,6 @@ fn main() {
     let png = shot.picture().flatten().expect("a picture");
     std::fs::write("shot.png", &png).unwrap();
     println!("picture: {} bytes (shot.png)", png.len());
-    drop(shot);
 
     // A page with a menu over its corner: the menu's place is not the page's any more.
     let place = Place {
@@ -95,6 +94,8 @@ fn main() {
         h: 400.,
     };
     let page = Page::new(&parent, "<input autofocus>", place, true, |_| {}).expect("a page");
+    println!("a page beside a picture being taken: true");
+    drop(shot);
     pump(1_500, || false);
     let inside = |x: i32, y: i32| unsafe {
         let child = GetWindow(hwnd, GW_CHILD).unwrap();

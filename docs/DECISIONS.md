@@ -4568,6 +4568,9 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     (`viewer_size` retiré des préférences). Une petite image reste nette (100 % au plus).
   - Colonnes Trades et Labels des Contacts : larges comme la fiche la plus chargée de la liste
     (`tags_width`), jamais coupées ; une largeur plus grande donnée à la main est gardée.
+  - Windows : toutes les vues web partagent un navigateur, qui refuse des réglages différents
+    (0x8007139F) : `Shot` prend ceux de `Page` et coupe son son. Vérifié sur un vrai PC
+    (`examples/check.rs`) ; sur Mac, compilé seulement.
   - Bord des volets : peint en dernier, il prenait les clics du lecteur, plus large désormais
     (`ui::edges_off` tant que le lecteur est ouvert).
   - En suspens : sur Mac, une page HTML se cache entière sous un menu (pas de région).
