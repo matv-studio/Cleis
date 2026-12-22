@@ -20975,3 +20975,69 @@ fn activity_opens_the_logs(cx: &mut TestAppContext) {
         ));
     });
 }
+
+/// 22/12/2026 (user's report: the contacts' label colours lost with a deleted
+/// "Uncategorized"): an organization's colours follow when their folder is deleted, and an
+/// organization left without any gets this member's own back.
+#[gpui_kit::test]
+fn label_colours_kept_when_their_folder_goes(cx: &mut TestAppContext) {
+    let (_dir, _h, app) = demo_open(cx);
+    app.update(cx, |a, _| {
+        let s = a.session().unwrap();
+        cleis_app::demo::org(s);
+        let key = s.org.as_ref().unwrap().m.key();
+        let spaces: Vec<_> = s
+            .spaces
+            .iter()
+            .filter(|sp| sp.for_contacts && s.org_of(sp.id).is_some_and(|o| o.m.key() == key))
+            .map(|sp| sp.id)
+            .collect();
+        assert!(
+            spaces.len() >= 2,
+            "two contacts folders in the demo organization"
+        );
+        // The colours kept in the first folder, which is then deleted.
+        let mut x = cleis_core::contact::SharedLabels {
+            space: spaces[0],
+            ..Default::default()
+        };
+        x.set("Prestataire", "orange", 100);
+        s.vault.put_shared_labels(&x).unwrap();
+        s.shared_labels = vec![x];
+        cleis_app::screens::contact_labels::keep_colours_of(s, spaces[0]);
+        let moved = s
+            .shared_labels
+            .iter()
+            .find(|y| y.space != spaces[0] && spaces.contains(&y.space))
+            .expect("kept in another folder");
+        assert_eq!(moved.color("Prestataire"), Some("orange"));
+        // Nothing left anywhere: this member's own colours go back to the organization.
+        s.shared_labels.clear();
+        let c = s
+            .contacts
+            .iter_mut()
+            .find(|c| spaces.contains(&c.space))
+            .expect("a contact of the organization");
+        c.labels.insert("Prestataire".into());
+        s.prefs
+            .contact_label_colors
+            .insert("Prestataire".into(), "green".into());
+        cleis_app::screens::contact_labels::share_mine_if_none(s);
+        let back = s
+            .shared_labels
+            .iter()
+            .find(|y| spaces.contains(&y.space))
+            .expect("shared again");
+        assert_eq!(back.color("Prestataire"), Some("green"));
+        // Once the organization has colours, its own stand.
+        s.prefs
+            .contact_label_colors
+            .insert("Prestataire".into(), "blue".into());
+        cleis_app::screens::contact_labels::share_mine_if_none(s);
+        assert!(
+            s.shared_labels
+                .iter()
+                .all(|y| y.color("Prestataire") != Some("blue"))
+        );
+    });
+}

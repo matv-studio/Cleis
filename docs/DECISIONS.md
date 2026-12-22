@@ -4477,3 +4477,22 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     événement fait par Cleis depuis un des miens n'est jamais relu comme un second. Contacts :
     Microsoft et Google passent par `mailbox::plan` (identité, plafonds).
 
+
+- **D-308 (22/12/2026) — Couleurs d'étiquettes gardées ; plus de déplacement vers le
+  serveur ; pas de Stack dans Spaces.**
+  - Couleurs : la fiche `clabel` d'une organisation vit dans un de ses dossiers de contacts
+    (« Uncategorized » d'abord) ; supprimer ce dossier l'emportait (couleurs perdues chez
+    tous). Désormais `contact_labels::shared_space` prend le dossier qui la tient déjà ;
+    `keep_colours_of` la recopie dans un autre dossier avant toute suppression d'espace ;
+    une organisation sans couleurs reprend celles de chaque membre (`share_mine_if_none`,
+    fusion par date). En suspens : une fiche propre à l'organisation côté serveur (Seamline),
+    hors de tout dossier.
+  - Déplacement des données d'une organisation hors du fichier du coffre (0.5.3, maquette
+    91) retiré : des collègues restaient bloqués (« Moving local data to server »). Une
+    organisation déjà dans le fichier y reste ; seule une organisation rejointe sans rien sur
+    le disque est gardée en mémoire.
+  - Settings › Spaces sans partie Stack (on n'y crée pas d'espace de Stack) ; les dossiers
+    du Stack se règlent dans Settings › l'organisation › Stack.
+  - Dates de changement : jamais avant la copie remplacée (`MAX(now, changed + 1)`), contre
+    l'horloge d'un ordinateur en retard. Dossiers de contacts Outlook : sous-dossiers lus
+    (trois niveaux).

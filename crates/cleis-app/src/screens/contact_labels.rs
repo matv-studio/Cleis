@@ -546,17 +546,125 @@ pub fn label_row_events(
     )
 }
 
-/// The contacts space holding an organization's shared label colours (D-242): its
-/// "Uncategorized", else its first contacts folder.
+/// The contacts space holding an organization's shared label colours (D-242): the one that
+/// already holds them (22/12/2026), else its "Uncategorized", else its first contacts folder.
 pub fn shared_space(s: &Session, org: &str) -> Option<cleis_core::SpaceId> {
-    super::contacts::unfiled_of(s, org).or_else(|| {
-        let mut v: Vec<_> = s
-            .spaces
+    shared_space_but(s, org, None)
+}
+
+/// An organization's contacts folders, in a fixed order.
+fn contact_spaces(s: &Session, org: &str) -> Vec<cleis_core::SpaceId> {
+    let mut v: Vec<_> = s
+        .spaces
+        .iter()
+        .filter(|sp| sp.for_contacts && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))
+        .map(|sp| sp.id)
+        .collect();
+    v.sort();
+    v
+}
+
+fn shared_space_but(
+    s: &Session,
+    org: &str,
+    but: Option<cleis_core::SpaceId>,
+) -> Option<cleis_core::SpaceId> {
+    let spaces: Vec<_> = contact_spaces(s, org)
+        .into_iter()
+        .filter(|sp| Some(*sp) != but)
+        .collect();
+    if let Some(x) = s
+        .shared_labels
+        .iter()
+        .filter(|x| spaces.contains(&x.space) && !x.stamps.is_empty())
+        .max_by_key(|x| (x.stamps.len(), x.space))
+    {
+        return Some(x.space);
+    }
+    super::contacts::unfiled_of(s, org)
+        .filter(|u| Some(*u) != but)
+        .or_else(|| spaces.first().copied())
+}
+
+/// 22/12/2026 (user's report: the colours lost with a deleted "Uncategorized"): before an
+/// organization's contacts folder is deleted, the label colours it holds go to another of its
+/// folders (merged with any kept there).
+pub fn keep_colours_of(s: &mut Session, space: cleis_core::SpaceId) {
+    let Some(x) = s
+        .shared_labels
+        .iter()
+        .find(|x| x.space == space && !x.stamps.is_empty())
+        .cloned()
+    else {
+        return;
+    };
+    let Some(org) = s.org_of(space).map(|o| o.m.key()) else {
+        return;
+    };
+    let Some(to) = shared_space_but(s, &org, Some(space)) else {
+        return;
+    };
+    let mut moved = x;
+    moved.space = to;
+    let kept = match s.shared_labels.iter().find(|y| y.space == to) {
+        Some(y) => y.merged(&moved),
+        None => moved,
+    };
+    if s.vault.put_shared_labels(&kept).is_ok() {
+        s.shared_labels.retain(|y| y.space != to);
+        s.shared_labels.push(kept);
+    }
+}
+
+/// 22/12/2026: an organization that has no label colours any more (its record lost) gets this
+/// member's own, for the labels and trades its contacts carry; the others' Cleis merge theirs.
+pub fn share_mine_if_none(s: &mut Session) {
+    let orgs: Vec<String> = s.all_orgs().map(|o| o.m.key()).collect();
+    for org in orgs {
+        let spaces = contact_spaces(s, &org);
+        if spaces.is_empty()
+            || s.shared_labels
+                .iter()
+                .any(|x| spaces.contains(&x.space) && !x.stamps.is_empty())
+        {
+            continue;
+        }
+        let used = |l: &str| {
+            s.contacts
+                .iter()
+                .any(|c| spaces.contains(&c.space) && has(c, l))
+        };
+        let mine: Vec<(String, String)> = s
+            .prefs
+            .contact_label_colors
             .iter()
-            .filter(|sp| sp.for_contacts && s.org_of(sp.id).is_some_and(|o| o.m.key() == org))
-            .map(|sp| sp.id)
+            .filter(|(l, c)| !c.is_empty() && used(l))
+            .map(|(l, c)| (l.clone(), c.clone()))
             .collect();
-        v.sort();
-        v.first().copied()
-    })
+        let Some(space) = shared_space(s, &org).filter(|_| !mine.is_empty()) else {
+            continue;
+        };
+        let at = s
+            .prefs
+            .stamps
+            .get("contact_label_colors")
+            .copied()
+            .unwrap_or_else(cleis_core::now);
+        let mut x = s
+            .shared_labels
+            .iter()
+            .find(|y| y.space == space)
+            .cloned()
+            .unwrap_or_else(|| cleis_core::contact::SharedLabels {
+                space,
+                ..Default::default()
+            });
+        for (l, c) in &mine {
+            x.set(l, c, at);
+        }
+        if s.vault.put_shared_labels(&x).is_ok() {
+            s.shared_labels.retain(|y| y.space != space);
+            s.shared_labels.push(x);
+        }
+    }
 }

@@ -2964,6 +2964,10 @@ impl CleisApp {
 
     /// Deletes an organization space for every member (its items with it).
     pub fn org_delete_space(&mut self, id: SpaceId, cx: &mut Context<Self>) {
+        // 22/12/2026: its contacts' label colours kept in another folder first.
+        if let Some(s) = self.session() {
+            crate::screens::contact_labels::keep_colours_of(s, id);
+        }
         self.org_request::<_, PushReply>(
             "/v1/spaces/delete",
             IdOnly { id: id.0 },

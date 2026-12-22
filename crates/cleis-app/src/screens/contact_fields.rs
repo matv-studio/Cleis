@@ -109,6 +109,7 @@ pub fn load_shared(s: &mut Session) {
             }
         }
     }
+    super::contact_labels::share_mine_if_none(s);
     let defs: Vec<cleis_core::column::FieldDef> = s
         .contacts
         .iter()
