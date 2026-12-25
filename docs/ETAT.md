@@ -1,5 +1,9 @@
 # Cleis — état
 
+## 25/12/2026 — à faire, pas urgent
+- Mac : certificat de signature stable, pour ne plus refaire l'autorisation Accessibilité à chaque
+  version (« En suspens » 25) ; noms et étapes de macOS 27 dans la carte du remplissage (26).
+
 ## 22/12/2026, soir — 0.5.8 construite (Seamline 0.5.10, D-307 à D-313)
 Brouillons des deux versions sur GitHub, l'utilisateur publie. Essais Linux, Windows et Mac verts.
 Ordre d'installation : serveur en 0.5.10, puis tous les ordinateurs en 0.5.8 (les événements

@@ -3951,6 +3951,19 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
 23. Sign-in methods (Settings › Server : Microsoft, Google…) : l'utilisateur va changer cette
     fonction (18/12/2026) ; rien à y toucher d'ici là, ni à l'étendre.
 24. Coffre abîmé d'un Mac de l'équipe (15/12/2026, commandes données) : repris lundi 21/12.
+25. **Signature stable sur Mac** (demande du 25/12/2026, pas urgent). Signées ad hoc
+    (`mac-package.sh`), les versions n'ont pas d'identité commune : l'autorisation Accessibilité
+    est à refaire à chaque version (− puis +), bien que Cleis reste affiché comme autorisé
+    (D-117, D-189, D-192). Prévu : un certificat de signature auto-signé, toujours le même,
+    créé et gardé par l'utilisateur sur l'iMac (jamais dans le dépôt), `mac-package.sh` signe
+    avec ; vérifier que deux versions de suite ont la même exigence désignée
+    (`codesign -d -r-`), puis une vraie mise à jour où le remplissage reste actif. Une dernière
+    autorisation à redonner sur chaque Mac. Ne retire pas « Ouvrir quand même ».
+26. **Autorisation du remplissage sous macOS 27** (25/12/2026, pas urgent ; maquette d'abord). La
+    liste a changé de nom : « Device Control and Data Access » (27.0 à 27.2), « System & App
+    Protection Override » (27.3, appli à ajouter avec +, niveau d'accès à choisir). La carte et
+    les messages de Cleis disent encore « Accessibility ». À essayer en 27.3 : l'adresse ouverte
+    par Allow (`ACCESSIBILITY_PANE`) et l'accès limité à des applis choisies.
 - **D-290 (16/12/2026, demandes de 11:03 à 12:11) — Stack, appareils oubliés, couleurs fusionnées.**
   Library s'affiche Stack (Carnet en français) : les clés, ids et enregistrements gardent
   Library ; l'anglais affiché autrement que sa clé vient de `i18n/en.json` (lu aussi par le
