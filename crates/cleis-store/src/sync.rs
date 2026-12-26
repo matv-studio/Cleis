@@ -173,6 +173,21 @@ pub fn quick_check(file: &Path) -> std::result::Result<(), String> {
     }
 }
 
+/// Everything of a vault that nothing has open brought into its one file: what a run that did not
+/// quit left in `-wal` is written in it, and nothing is needed beside it any more (D-314).
+pub fn settle(file: &Path) -> std::result::Result<(), String> {
+    let c = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|e| e.to_string())?;
+    let mode: String = c
+        .query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if mode == "delete" {
+        Ok(())
+    } else {
+        Err("the vault is open in another program".into())
+    }
+}
+
 /// The names of the Library's pieces a place's copy lists beside it (D-208: erasing a place);
 /// none when the file is not a vault or lists nothing.
 pub fn pieces_listed(file: &Path) -> Vec<String> {

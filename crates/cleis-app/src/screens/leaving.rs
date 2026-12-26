@@ -33,6 +33,8 @@ pub enum Leave {
     Update,
     /// The vault moved to another folder: Cleis starts again.
     MoveVault,
+    /// The vault kept on this computer, out of a synchronized folder (D-314).
+    KeepHere,
     Lock(AnyWindowHandle),
 }
 
@@ -525,6 +527,7 @@ impl CleisApp {
             }
             Leave::Update => self.install_update_now(cx),
             Leave::MoveVault => self.move_vault_now(cx),
+            Leave::KeepHere => self.keep_here_now(cx),
             Leave::Lock(w) => {
                 let this = cx.entity();
                 cx.defer(move |cx| {

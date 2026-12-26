@@ -35,9 +35,22 @@ pub struct Restore {
     pub account_key: Option<crate::remote::AccountKey>,
 }
 
+impl Restore {
+    /// The vault chosen is the one another computer works in (D-314).
+    pub fn in_use(&self) -> bool {
+        self.remote.is_none()
+            && self
+                .found
+                .get(self.chosen)
+                .is_some_and(|p| crate::folders::in_use_elsewhere(p))
+    }
+}
+
 /// What the first screen starts with (mockups 40).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
+    /// The vault of another computer (D-314).
+    Have,
     Local,
     Account,
     Org,
@@ -49,207 +62,288 @@ fn tip(
     move |window, cx| crate::ui::tooltip(crate::i18n::tr_dynamic(text), window, cx)
 }
 
-fn tile(
-    id: &'static str,
-    t: &Tokens,
-    ico: &str,
-    label: &str,
-    active: bool,
-) -> gpui_kit::Stateful<Div> {
-    let fg = if active { t.accent_text } else { t.text_muted };
-    div()
-        .id(id)
-        .flex_1()
-        .h(px(64.))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .px(px(4.))
-        .bg(if active { t.accent_soft } else { t.bg })
-        .border_1()
-        .border_color(if active { t.accent_text } else { t.line_strong })
-        .rounded(RADIUS_LG)
-        .text_size(TEXT_SM)
-        .font_weight(W_MEDIUM)
-        .text_color(fg)
-        .cursor_pointer()
-        .child(icon(ico, 18., fg))
-        .child(crate::i18n::tr_owned(label))
-}
-
-fn restore_card(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
-    let pick = |id: &'static str,
-                ico: &str,
-                label: &str,
-                p: Provider,
-                tip_text: &'static str,
-                cx: &mut Context<CleisApp>| {
-        tile(id, t, ico, label, r.provider == Some(p))
-            .tooltip(tip(tip_text))
-            .on_click(cx.listener(move |this, _, _, cx| this.restore_choose(p, cx)))
-            .test_support()
+/// D-314 (mockup 100, screen 3): the vault of another computer, in a folder kept on both (or on a
+/// NAS, an SFTP server): where it is, the one found, its password.
+fn have_fields(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let which = match r.provider {
+        Some(Provider::WebDav) => 1,
+        Some(Provider::Sftp) => 2,
+        _ => 0,
     };
-    let remote = |id: &'static str,
-                  ico: &str,
-                  label: &str,
-                  p: Provider,
-                  tip_text: &'static str,
-                  cx: &mut Context<CleisApp>| {
-        tile(id, t, ico, label, r.provider == Some(p))
-            .tooltip(tip(tip_text))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_place(p, window, cx)))
-            .test_support()
-    };
-    let tiles = div()
-        .flex()
-        .gap(px(8.))
-        .child(remote(
-            "t-github",
-            "repo",
-            "GitHub",
-            Provider::GitHub,
-            "A private repository of your GitHub account",
-            cx,
-        ))
-        .child(pick(
-            "t-onedrive",
-            "cloud",
-            "OneDrive",
-            Provider::OneDrive,
-            "Folder kept by the OneDrive app",
-            cx,
-        ))
-        .child(pick(
-            "t-gdrive",
-            "cloud",
-            "Google Drive",
-            Provider::GoogleDrive,
-            "Folder kept by Google Drive for desktop",
-            cx,
-        ))
-        .child(pick(
+    let kinds = [
+        (
             "t-folder",
             "folder",
             "Folder",
             Provider::Folder,
-            "Network share, Dropbox, USB drive",
-            cx,
-        ))
-        .child(remote(
+            "A folder kept by Synology Drive, OneDrive, Dropbox…, a network share, a USB drive",
+        ),
+        (
             "t-webdav",
             "server",
             "NAS",
             Provider::WebDav,
             "Synology, QNAP, Nextcloud (WebDAV)",
-            cx,
-        ))
-        .child(remote(
+        ),
+        (
             "t-sftp",
             "window",
             "SFTP",
             Provider::Sftp,
             "Any server or NAS you reach over SSH",
-            cx,
-        ));
-    let vault_box = match r.found.get(r.chosen) {
-        Some(p) => {
-            let when = std::fs::metadata(p)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| crate::format::date(d.as_secs() as i64))
-                .unwrap_or_default();
-            value_box(t)
-                .child(icon("file", 14., t.text_muted))
+        ),
+    ];
+    let seg = crate::ui::slide_seg(
+        "have-where",
+        t,
+        which,
+        kinds
+            .into_iter()
+            .enumerate()
+            .map(|(i, (id, ico, label, p, why))| {
+                let on = which == i;
+                crate::ui::seg_option(id, t, on)
+                    .gap(px(6.))
+                    .child(icon(
+                        ico,
+                        14.,
+                        if on { t.accent_text } else { t.text_muted },
+                    ))
+                    .child(tr(label))
+                    .tooltip(tip(tr(why)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.have_where(p, window, cx)),
+                    )
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect(),
+    );
+    let live = r.in_use();
+    let mut found = div().flex().flex_col().gap(px(6.));
+    for (i, p) in r.found.iter().take(3).enumerate() {
+        let on = i == r.chosen;
+        let several = r.found.len() > 1;
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // A place reached over the network: its own address, not the copy read here.
+        let (title, under) = match &r.remote {
+            Some((place, _)) => (place.label(), String::new()),
+            None => (
+                name,
+                p.parent()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default(),
+            ),
+        };
+        let when = std::fs::metadata(p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| crate::format::date(d.as_secs() as i64))
+            .unwrap_or_default();
+        found = found.child(
+            div()
+                .id(SharedString::from(format!("found-{i}")))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(RADIUS_MD)
+                .bg(t.bg)
+                .border_1()
+                .border_color(if on && several {
+                    t.accent_text
+                } else {
+                    t.line_strong
+                })
+                .child(icon(
+                    "file",
+                    16.,
+                    if on { t.accent_text } else { t.text_muted },
+                ))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .font_family(FONT_MONO)
-                        .text_size(TEXT_SM)
-                        .child(p.display().to_string()),
+                        .child(
+                            div()
+                                .font_weight(W_MEDIUM)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(title),
+                        )
+                        .when(!under.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .font_family(FONT_MONO)
+                                    .text_size(TEXT_XS)
+                                    .text_color(t.text_muted)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(under.clone()),
+                            )
+                        }),
                 )
+                .child(if on && !live {
+                    chip(t, Tone::Ok, tr("Vault found"), true).into_any_element()
+                } else {
+                    div()
+                        .text_size(TEXT_SM)
+                        .text_color(t.text_muted)
+                        .child(when.clone())
+                        .into_any_element()
+                })
+                .when(!under.is_empty(), |d| {
+                    d.tooltip(tip_owned(format!("{} · {when}", p.display())))
+                })
+                .when(several, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Phase::Welcome(w) = &mut this.phase
+                                && let Some(r) = w.restore.as_mut()
+                            {
+                                r.chosen = i;
+                                r.error = None;
+                            }
+                            cx.notify();
+                        }))
+                })
+                .test_support(),
+        );
+    }
+    if r.found.is_empty() {
+        found = found.child(value_box(t).h(px(36.)).text_color(t.text_faint).child(tr(
+            if r.dir.is_some() {
+                "No Cleis vault in this folder"
+            } else {
+                "Choose the folder"
+            },
+        )));
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().flex().child(seg))
+                .when(which == 0, |d| {
+                    d.child(
+                        button("have-choose", t, BtnKind::Default, true)
+                            .child(tr("Choose…"))
+                            .on_click(cx.listener(|this, _, _, cx| this.restore_choose(cx)))
+                            .test_support(),
+                    )
+                }),
+        )
+        .child(found)
+        // The vault another computer works in: written from here, it would be replaced under it.
+        .when(live, |d| {
+            d.child(notice(
+                "have-in-use",
+                t,
+                tr("This vault is open on another computer"),
+                tr("There: Settings › Sync & backups › Keep a copy here").to_owned(),
+                "That computer works in this very file: replaced from here, it could be damaged. Once it keeps its own copy, this file is shared by all. If that computer is gone, copy the file to another folder and choose it there",
+            ))
+        })
+        .when(!r.found.is_empty() && !live, |d| {
+            d.child(field(
+                t,
+                "Password or recovery key",
+                Input::new(&r.password).id("restore-password").mask_toggle(),
+            ))
+        })
+        .when_some(r.error.clone().map(|e| crate::i18n::tr_dynamic(&e)), |d, e| {
+            d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
+        })
+}
+
+/// Something to know before going on, in the warning's colour: a title, a line, the rest in the
+/// tooltip.
+fn notice(
+    id: &'static str,
+    t: &Tokens,
+    title: &str,
+    line: String,
+    why: &'static str,
+) -> impl IntoElement + use<> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(RADIUS_MD)
+        .bg(t.warning_bg)
+        .border_1()
+        .border_color(t.warning_text.opacity(0.4))
+        .child(icon("file", 16., t.warning_text))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(W_MEDIUM).child(title.to_owned()))
                 .child(
                     div()
                         .text_size(TEXT_SM)
                         .text_color(t.text_muted)
-                        .child(when),
-                )
-        }
-        None => value_box(t)
-            .text_color(t.text_faint)
-            .child(tr(match (&r.dir, r.provider) {
-                (Some(_), _) => "No Cleis vault in this folder",
-                (None, Some(_)) => "Choose the folder",
-                (None, None) => "Choose where it is",
-            })),
-    };
-    let busy = r.busy;
+                        .child(line),
+                ),
+        )
+        .tooltip(tip(tr(why)))
+        .test_support()
+}
+
+/// Under "I already have a vault": Back, and the vault used here.
+fn have_actions(r: &Restore, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
+    let live = r.in_use();
+    let ready = !r.busy && !r.found.is_empty();
     div()
-        .w(px(520.))
         .flex()
-        .flex_col()
-        .gap(px(16.))
+        .justify_between()
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(12.))
-                .child(logo(t, 40.))
-                .child(
-                    div()
-                        .text_size(TEXT_XL).line_height(px(26.))
-                        .font_weight(W_STRONG)
-                        .child(tr("Restore my vault")),
-                ),
+            button("restore-back", t, BtnKind::Ghost, false)
+                .child(tr("Back"))
+                .on_click(cx.listener(|this, _, _, cx| this.welcome_back(cx)))
+                .test_support(),
         )
-        .child(
-            section(t)
-                .child(
-                    div()
-                        .id("restore-where")
-                        .child(section_title(t, tr("Where is it?")))
-                        .tooltip(tip(tr("Cleis opens your encrypted vault there. The provider never sees your passwords."))),
-                )
-                .child(tiles)
-                .child(field(t, tr("Vault"), vault_box)),
-        )
-        .child(section(t).child(field(
-            t,
-            "Password or recovery key",
-            Input::new(&r.password).id("restore-password").mask_toggle(),
-        )))
-        .when_some(r.error.clone().map(|e| crate::i18n::tr_dynamic(&e)), |d, e| {
-            d.child(div().text_size(TEXT_SM).text_color(t.danger_text).child(e))
+        .child(if live {
+            button("have-again", t, BtnKind::Default, false)
+                .child(tr("Look again"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let dir = match &this.phase {
+                        Phase::Welcome(w) => w.restore.as_ref().and_then(|r| r.dir.clone()),
+                        _ => None,
+                    };
+                    if let Some(d) = dir {
+                        this.restore_found(d, cx);
+                    }
+                }))
+                .test_support()
+                .into_any_element()
+        } else {
+            button("restore-go", t, BtnKind::Primary, false)
+                .when(!ready, |b| b.opacity(0.6))
+                .child(if r.busy {
+                    tr("Opening…")
+                } else {
+                    tr("Use this vault")
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.restore_vault(window, cx)))
+                .test_support()
+                .into_any_element()
         })
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .child(
-                    button("restore-back", t, BtnKind::Ghost, false)
-                        .child(tr("Back"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Phase::Welcome(w) = &mut this.phase {
-                                w.restore = None;
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                )
-                .child(
-                    button("restore-go", t, BtnKind::Primary, false)
-                        .when(busy || r.found.is_empty(), |b| b.opacity(0.6))
-                        .child(if busy { tr("Restoring…") } else { tr("Restore") })
-                        .on_click(cx.listener(|this, _, window, cx| this.restore_vault(window, cx)))
-                        .test_support(),
-                ),
-        )
 }
 
 pub(crate) fn choice(t: &Tokens, active: bool, title: &str, sub: &str, ico: &str) -> Div {
@@ -490,20 +584,6 @@ pub fn render(
     let Phase::Welcome(w) = &app.phase else {
         unreachable!()
     };
-    // Restoring from a folder or SFTP keeps its own card; signing in to an account stays here.
-    if let Some(r) = w
-        .restore
-        .as_ref()
-        .filter(|r| r.signed.is_none() && app.github.is_none() && app.cloud.is_none())
-    {
-        let dlg = r
-            .place
-            .as_ref()
-            .map(|d| super::places::place_dialog(d, &t, cx));
-        return stage(&t, restore_card(r, &t, cx))
-            .relative()
-            .when_some(dlg, |d, x| d.child(x));
-    }
     let opened = w.restore.as_ref().filter(|r| r.signed.is_some());
     let login = opened
         .and_then(|r| r.signed.clone())
@@ -649,19 +729,33 @@ pub fn render(
             .test_support()
             .into_any_element()
     };
-    let options = div()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .child(option(
+    // D-314 (mockup 100): a vault that exists already comes first, and is alone once chosen.
+    let have = chosen == Some(Start::Have);
+    let mut options = div().flex().flex_col().gap(px(12.));
+    if have || chosen.is_none() {
+        options = options.child(option(
+            "have-vault",
+            &t,
+            (have, true),
+            (
+                "I already have a vault",
+                "Made on another computer: in a folder kept on both (Synology Drive, OneDrive, Dropbox…), on a NAS or a server",
+                "folder",
+            ),
+            w.restore
+                .as_ref()
+                .filter(|_| have)
+                .map(|r| have_fields(r, &t, cx).into_any_element()),
+            head(Some(Start::Have)),
+            cx,
+        ));
+    }
+    let options = options.when(!have, |d| {
+        d.child(option(
             "local-only",
             &t,
             (chosen == Some(Start::Local), true),
-            (
-                "Local account",
-                "Your vault stays on this computer",
-                "laptop",
-            ),
+            ("New vault", "Your vault stays on this computer", "plus"),
             None,
             head(Some(Start::Local)),
             cx,
@@ -695,7 +789,8 @@ pub fn render(
                 .then(|| super::org::join_fields(&w.join, &t, cx).into_any_element()),
             head(Some(Start::Org)),
             cx,
-        ));
+        ))
+    });
     // Moving up or down from where they were (mockups 40): half the height of what appears.
     let shift = (w.below_h.get().max(160.) + 16.) / 2.;
     let from = if w.up { shift } else { -shift };
@@ -718,6 +813,10 @@ pub fn render(
     let below: Option<AnyElement> = (step2 && ready).then(|| {
         let measure = w.below_h.clone();
         let body = match opened {
+            None if have => match w.restore.as_ref() {
+                Some(r) => have_actions(r, &t, cx),
+                None => div(),
+            },
             Some(r) => open_here(r, login.as_deref().unwrap_or(""), &t, cx),
             None => create_here(
                 w,
@@ -762,20 +861,15 @@ pub fn render(
                 ),
         )
         .child(options)
-        .when_some(below, |d, b| d.child(b))
-        .when(!step2, |d| {
-            d.child(
-                div().flex().child(
-                    button("restore", &t, BtnKind::Ghost, false)
-                        .child(icon("sync", 16., t.text_muted))
-                        .child(tr("Restore my vault"))
-                        .tooltip(tip(tr("From OneDrive, Google Drive, a folder or SFTP")))
-                        .on_click(cx.listener(|this, _, window, cx| this.start_restore(window, cx)))
-                        .test_support(),
-                ),
-            )
-        });
-    stage(&t, card)
+        .when_some(below, |d, b| d.child(b));
+    // The NAS or the server being set up.
+    let dlg = w
+        .restore
+        .as_ref()
+        .filter(|r| r.signed.is_none() && have)
+        .and_then(|r| r.place.as_ref())
+        .map(|d| super::places::place_dialog(d, &t, cx));
+    stage(&t, card).relative().when_some(dlg, |d, x| d.child(x))
 }
 
 /// Under the options once one is chosen (mockups 40, 40b): how this computer opens the vault,
@@ -788,6 +882,41 @@ fn create_here(
     cx: &mut Context<CleisApp>,
 ) -> Div {
     let busy = w.busy;
+    // D-314 (mockup 100, screen 4): a vault is in that folder already: used, not made.
+    if let Some(there) = w.there.as_ref().filter(|_| w.custom_place) {
+        let when = std::fs::metadata(there)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| crate::format::date(d.as_secs() as i64))
+            .unwrap_or_default();
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(notice(
+                "first-place-there",
+                t,
+                tr("A vault is already in this folder"),
+                crate::trf!("Changed on {}", when),
+                "Cleis can use it on this computer too: nothing is made again",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(place_choice(w, t, cx))
+                    .child(
+                        button("use-there", t, BtnKind::Primary, false)
+                            .child(tr("Use this vault"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.use_vault_there(window, cx)),
+                            )
+                            .test_support(),
+                    ),
+            );
+    }
     div()
         .flex()
         .flex_col()
@@ -951,6 +1080,31 @@ fn place_choice(w: &crate::app::Welcome, t: &Tokens, cx: &mut Context<CleisApp>)
                     .test_support(),
             )
         })
+        // D-314: told by the folder itself when it can be, else by the user.
+        .when(custom && w.place.is_some() && w.there.is_none(), |d| {
+            d.child(
+                div()
+                    .id("first-place-synced")
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(TEXT_SM)
+                    .text_color(t.text_muted)
+                    .child(crate::ui::tick_box(t, w.synced))
+                    .child(tr("Synchronized folder"))
+                    .tooltip(tip(tr(
+                        "Kept on your other computers by Synology Drive, OneDrive, Dropbox…: Cleis works in its own copy on this computer and keeps the one of this folder in step",
+                    )))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Phase::Welcome(w) = &mut this.phase {
+                            w.synced = !w.synced;
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            )
+        })
 }
 
 fn tip_owned(
@@ -983,10 +1137,48 @@ impl CleisApp {
     pub fn set_vault_place(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if let Phase::Welcome(w) = &mut self.phase {
             w.custom_place = true;
+            w.there = find_vaults(&dir).into_iter().next();
+            w.synced = crate::folders::synced_by(&dir).is_some();
             w.place = Some(dir);
             w.error = None;
             cx.notify();
         }
+    }
+
+    /// D-314: the vault found where a new one was to be made, opened here instead.
+    pub fn use_vault_there(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Phase::Welcome(w) = &self.phase else {
+            return;
+        };
+        let Some(dir) = w.place.clone() else { return };
+        self.welcome_choose(Start::Have, window, cx);
+        self.restore_found(dir, cx);
+        if let Phase::Welcome(w) = &self.phase
+            && let Some(r) = &w.restore
+        {
+            r.password.clone().update(cx, |s, cx| s.focus(window, cx));
+        }
+    }
+
+    /// Where the vault of another computer is: a folder (chosen beside), a NAS or a server (its
+    /// dialog).
+    fn have_where(&mut self, p: Provider, window: &mut Window, cx: &mut Context<Self>) {
+        if p != Provider::Folder {
+            self.open_place(p, window, cx);
+            return;
+        }
+        if let Phase::Welcome(w) = &mut self.phase
+            && let Some(r) = w.restore.as_mut()
+            && r.remote.take().is_some()
+        {
+            r.found.clear();
+        }
+        if let Phase::Welcome(w) = &mut self.phase
+            && let Some(r) = w.restore.as_mut()
+        {
+            r.provider = Some(Provider::Folder);
+        }
+        cx.notify();
     }
 }
 
@@ -1076,6 +1268,9 @@ impl CleisApp {
     /// An option chosen in the middle of the first screen: the options move up and how the vault
     /// opens appears under them (mockups 40).
     pub fn welcome_choose(&mut self, c: Start, window: &mut Window, cx: &mut Context<Self>) {
+        if c == Start::Have {
+            self.start_restore(window, cx);
+        }
         if let Phase::Welcome(w) = &mut self.phase {
             w.choice = Some(c);
             w.org = c == Start::Org;
@@ -1115,7 +1310,7 @@ impl CleisApp {
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         if let Phase::Welcome(w) = &mut self.phase {
             w.restore = Some(Restore {
-                provider: None,
+                provider: Some(Provider::Folder),
                 dir: None,
                 found: vec![],
                 chosen: 0,
@@ -1131,12 +1326,7 @@ impl CleisApp {
         cx.notify();
     }
 
-    fn restore_choose(&mut self, p: Provider, cx: &mut Context<Self>) {
-        if let Phase::Welcome(w) = &mut self.phase
-            && let Some(r) = w.restore.as_mut()
-        {
-            r.provider = Some(p);
-        }
+    fn restore_choose(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1154,11 +1344,13 @@ impl CleisApp {
         cx.notify();
     }
 
-    /// Lists the vaults of the chosen folder (most recent first).
+    /// Lists the vaults of the chosen folder ([`find_vaults`]).
     pub fn restore_found(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if let Phase::Welcome(w) = &mut self.phase
             && let Some(r) = w.restore.as_mut()
         {
+            r.provider = Some(Provider::Folder);
+            r.remote = None;
             r.found = find_vaults(&dir);
             r.dir = Some(dir);
             r.chosen = 0;
@@ -1177,7 +1369,7 @@ impl CleisApp {
         let Some(src) = r.found.get(r.chosen).cloned() else {
             return;
         };
-        if r.busy {
+        if r.busy || r.in_use() {
             return;
         }
         let pw = r.password.read(cx).value().to_string();

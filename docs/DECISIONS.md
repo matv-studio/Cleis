@@ -4632,3 +4632,26 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
      du fichier tenu entier en mémoire des deux côtés. Format 2 scellé par morceaux de 4 Mio
      (`org_file.rs`), les sauvegardes d'avant s'ouvrent toujours ; déplacement et téléchargement
      écrits au fil de l'eau.
+- **D-314 Un coffre déjà là, dans un dossier synchronisé** (26/12/2026, maquette 100 validée ;
+  version 0.5.9). Constat de l'utilisateur : son dossier Synology est présent sur chaque
+  ordinateur, et Cleis ne proposait que d'en créer un nouveau (« Un coffre est déjà là »), le bon
+  bouton (« Restore my vault ») étant en bas, sans emphase.
+  - Premier écran : « I already have a vault » en premier (`Start::Have`, dossier, NAS, SFTP),
+    seul une fois choisi ; « Local account » s'appelle « New vault » ; plus de carte à part.
+    `find_vaults` : le dossier, sinon son sous-dossier `Cleis` ; les doubles « conflict » en
+    dernier.
+  - Jamais deux programmes sur un coffre ouvert : dans un dossier synchronisé (`synced_by` :
+    marques laissées par les programmes, noms habituels, partage réseau ; sinon la case
+    « Synchronized folder » ou la question dans Settings), Cleis travaille dans sa copie locale
+    et tient à jour celle du dossier (`SyncConfig::keep_in_step`). Une clé de récupération est
+    alors toujours faite, même sans mot de passe.
+  - « Keep a copy here » pour un coffre déjà dans un tel dossier : fait au démarrage suivant
+    (`folders::keep_here`, `Location::keep_here`), tout copié et comparé avant que rien ne soit
+    retiré, repris proprement après une coupure (`keep-here.partial`). Le fichier garde sa place
+    et son nom : les ordinateurs déjà liés n'ont rien à changer. Rien d'automatique.
+  - Un coffre que l'ordinateur d'à côté a ouvert (`in_use_elsewhere` : ses fichiers
+    `.sync.json`, `.device`, `.unlock` à côté) n'est pas repris d'ici : on dit quoi faire là-bas.
+  - Défaut trouvé en route : Move… (D-211) laissait le dossier Stack (contenus des fichiers,
+    D-296) et le cherchait à côté du nouvel emplacement ; `stack_stays` le note dans
+    `location.json`. Un coffre déplacé avec 0.5.4 à 0.5.8 : redonner son ancien dossier Stack
+    (`location.json`, `stack`), rien n'est perdu.

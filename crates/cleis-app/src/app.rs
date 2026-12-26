@@ -125,6 +125,10 @@ pub enum ConfirmAction {
     StopMainSync,
     /// D-211: the vault moved to `Session::vault_move_to` at the next start.
     MoveVault,
+    /// D-314 (mockup 100): the vault out of a synchronized folder, a copy left in step there.
+    KeepHere,
+    /// D-314: a copy kept in a synchronized folder (`Session::vault_move_to`), the vault staying.
+    KeepInStep,
     /// Mockup 66d: My calendar deleted, its events and tasks with it.
     DeleteLocalCalendar,
     /// Mockup 74h: an account disconnected (`AgendaUi::disconnect`), saying what stays and what
@@ -140,7 +144,7 @@ pub struct Welcome {
     pub confirm: Entity<InputState>,
     pub error: Option<SharedString>,
     pub busy: bool,
-    /// "Restore my vault" (screen 22) instead of creating one.
+    /// An existing vault (screen 22, mockup 100) instead of creating one.
     pub restore: Option<crate::screens::welcome::Restore>,
     /// "Add an organization server" chosen (screen 03): joined once the vault exists.
     pub org: bool,
@@ -162,6 +166,10 @@ pub struct Welcome {
     pub place: Option<PathBuf>,
     /// "Choose a location" picked (the folder may not be chosen yet).
     pub custom_place: bool,
+    /// D-314: a vault found in that folder (used instead of made), and whether the folder is kept
+    /// on several computers: the vault is then made on this one, with a copy in step there.
+    pub there: Option<PathBuf>,
+    pub synced: bool,
 }
 
 pub struct Unlock {
@@ -1476,6 +1484,8 @@ impl CleisApp {
             pin_confirm: crate::screens::pin::PinBoxes::new(crate::opening::DEFAULT_PIN_LEN, cx),
             place: None,
             custom_place: false,
+            there: None,
+            synced: false,
         }));
         cx.notify();
     }
@@ -1614,7 +1624,10 @@ impl CleisApp {
         } else {
             None
         };
-        if let Some(p) = chosen.as_ref().filter(|p| p.exists()) {
+        // D-314: a synchronized folder keeps a copy in step; Cleis works on this computer's.
+        let in_step = chosen.clone().filter(|_| w.synced);
+        let chosen = chosen.filter(|_| !w.synced);
+        if let Some(p) = chosen.iter().chain(&in_step).find(|p| p.exists()) {
             w.error = Some(crate::trf!("A vault is already there: {}", p.display()).into());
             cx.notify();
             return;
@@ -1629,6 +1642,7 @@ impl CleisApp {
         }
         let path = self.path.clone();
         let challenge = crate::opening::new_challenge();
+        let shared = in_step.is_some();
         cx.spawn_in(window, async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -1646,7 +1660,8 @@ impl CleisApp {
                     let finish = || -> Result<_, String> {
                         // D-96: no password, no recovery key forced either: this computer's key
                         // (and the account's, once synced) open it; one can be made later.
-                        let key = if opening == crate::opening::Mode::Password {
+                        // (D-314: made at once for a vault other computers will open.)
+                        let key = if opening == crate::opening::Mode::Password || shared {
                             Some(v.new_recovery_key().map_err(|e| e.to_string())?)
                         } else {
                             None
@@ -1733,6 +1748,13 @@ impl CleisApp {
                     this.calendar_prefs(|p| p.no_local = true, cx);
                     if let Err(e) = kept {
                         this.toast_for(crate::trf!("Vault place not kept: {}", e), 8, cx);
+                    }
+                    if let Some(file) = in_step {
+                        if let Some(s) = this.session() {
+                            s.sync.keep_in_step(&file);
+                        }
+                        this.save_sync();
+                        this.sync_now(cx);
                     }
                     // The recovery key, shown once (mockup 35i: "shown next"); without one, the
                     // account (if signed in) is reached at once.

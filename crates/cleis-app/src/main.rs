@@ -159,6 +159,8 @@ fn main() {
         }
     }
     let restore = flag("--restore");
+    let welcome_have = value("--welcome-have");
+    let welcome_place = value("--welcome-place");
     let welcome_local = flag("--welcome-local");
     let welcome_signin = flag("--welcome-signin");
     let no_org = flag("--no-org");
@@ -494,9 +496,19 @@ fn main() {
                     }
                     if restore {
                         // Screen 22 for screenshots.
-                        app.start_restore(window, cx);
+                        app.welcome_choose(cleis_app::screens::welcome::Start::Have, window, cx);
                     }
-                    // Mockups 40: the first screen with "Local account" chosen.
+                    // D-314 (mockup 100): "I already have a vault", its folder chosen.
+                    if let Some(d) = welcome_have.as_deref() {
+                        app.welcome_choose(cleis_app::screens::welcome::Start::Have, window, cx);
+                        app.restore_found(d.into(), cx);
+                    }
+                    // "New vault" made in that folder.
+                    if let Some(d) = welcome_place.as_deref() {
+                        app.welcome_choose(cleis_app::screens::welcome::Start::Local, window, cx);
+                        app.set_vault_place(d.into(), cx);
+                    }
+                    // Mockups 40: the first screen with "New vault" chosen.
                     if welcome_local {
                         app.welcome_choose(cleis_app::screens::welcome::Start::Local, window, cx);
                     }

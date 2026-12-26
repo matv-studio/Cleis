@@ -828,6 +828,76 @@ fn vault_place(s: &Session, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                         .test_support(),
                 ),
         )
+        // D-314: a folder of one's choice nothing tells about: the user knows.
+        .when(
+            vault_shared(&path).is_none()
+                && !super::org_move::shown()
+                && path.parent() != crate::folders::data_dir().as_deref(),
+            |d| {
+                d.child(
+                    row(t, false)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(t.text_muted)
+                                .child(tr("Is this folder synchronized?")),
+                        )
+                        .child(
+                            button("vault-keep-here", t, BtnKind::Default, true)
+                                .child(tr("Keep a copy here"))
+                                .tooltip(tip(tr(KEEP_HERE)))
+                                .on_click(cx.listener(|this, _, _, cx| this.ask_keep_here(cx)))
+                                .test_support(),
+                        ),
+                )
+            },
+        )
+        // D-314 (mockup 100, screen 5): worked in inside a folder other computers have too.
+        .when_some(vault_shared(&path), |d, by| {
+            d.child(
+                row(t, false)
+                    .id("vault-synced")
+                    .child(chip(t, Tone::Warn, tr("Synchronized folder"), false))
+                    .child(div().flex_1().min_w_0().child(crate::i18n::tr_dynamic(by)))
+                    .child(
+                        button("vault-keep-here", t, BtnKind::Primary, true)
+                            .child(tr("Keep a copy here"))
+                            .tooltip(tip(tr(KEEP_HERE)))
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_keep_here(cx)))
+                            .test_support(),
+                    )
+                    .test_support(),
+            )
+        })
+}
+
+const KEEP_HERE: &str = "In a folder kept by Synology Drive, OneDrive, Dropbox…, the program replaces the file Cleis works in: it could be damaged. Cleis then works in its own copy on this computer, and keeps this file in step for the others";
+
+/// The program that keeps the vault's own folder on several computers, when it does (the demo
+/// and the tests say so with a `.stfolder` in it, as Syncthing does).
+fn vault_shared(vault: &std::path::Path) -> Option<&'static str> {
+    // Looked at once per folder: read at each drawing otherwise.
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+    type Seen = Option<(PathBuf, Instant, Option<&'static str>)>;
+    thread_local! {
+        static SEEN: RefCell<Seen> = const { RefCell::new(None) };
+    }
+    let dir = vault.parent()?;
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some((d, at, by)) = s.as_ref()
+            && d == dir
+            && at.elapsed() < Duration::from_secs(10)
+        {
+            return *by;
+        }
+        let by = crate::folders::synced_by(dir);
+        *s = Some((dir.to_path_buf(), Instant::now(), by));
+        by
+    })
 }
 
 impl CleisApp {
@@ -860,6 +930,28 @@ impl CleisApp {
             self.toast(tr("The vault is already there"), cx);
             return;
         }
+        // D-314: a vault is not worked in inside a synchronized folder: a copy is kept in step
+        // there instead, the vault stays.
+        if let Some(by) = crate::folders::synced_by(&dir) {
+            if let Some(s) = self.session() {
+                s.vault_move_to = Some(dir.clone());
+            }
+            self.ask(
+                crate::app::Confirm {
+                    title: crate::trf!("Keep {} in step?", dir.display()).into(),
+                    body: crate::trf!(
+                        "{} keeps this folder on your other computers. The vault stays on this one, and Cleis keeps a copy there for the others to use.",
+                        crate::i18n::tr_dynamic(by)
+                    )
+                    .into(),
+                    button: tr("Keep in step").into(),
+                    action: crate::app::ConfirmAction::KeepInStep,
+                    alt: None,
+                },
+                cx,
+            );
+            return;
+        }
         if dir.join(&name).exists() {
             self.toast(
                 crate::trf!("A vault is already there: {}", dir.join(&name).display()),
@@ -882,6 +974,30 @@ impl CleisApp {
         );
     }
 
+    /// D-314: the question before Cleis starts again.
+    pub fn ask_keep_here(&mut self, cx: &mut Context<Self>) {
+        self.ask(
+            crate::app::Confirm {
+                title: tr("Keep a copy on this computer?").into(),
+                body: tr("Cleis makes a backup, starts again and works in its own copy. The file stays where it is, under the same name: your other computers have nothing to change.").into(),
+                button: tr("Keep a copy here").into(),
+                action: crate::app::ConfirmAction::KeepHere,
+                alt: None,
+            },
+            cx,
+        );
+    }
+
+    /// Done at the next start, when nothing has the vault open (`folders::keep_here`).
+    pub fn keep_here_now(&mut self, cx: &mut Context<Self>) {
+        let mut loc = crate::folders::location();
+        loc.keep_here = true;
+        if loc.vault.is_none() && self.path != crate::folders::default_vault() {
+            loc.vault = Some(self.path.clone());
+        }
+        self.start_again_with(&loc, cx);
+    }
+
     /// The move asked for the next start, then Cleis starts again (D-211).
     pub fn move_vault_and_restart(&mut self, cx: &mut Context<Self>) {
         self.leave(super::leaving::Leave::MoveVault, cx);
@@ -897,12 +1013,16 @@ impl CleisApp {
         if loc.vault.is_none() && self.path != crate::folders::default_vault() {
             loc.vault = Some(self.path.clone());
         }
-        if let Err(e) = crate::folders::save_location(&loc) {
-            self.toast(crate::trf!("Not moved: {}", e), cx);
+        self.start_again_with(&loc, cx);
+    }
+
+    fn start_again_with(&mut self, loc: &crate::folders::Location, cx: &mut Context<Self>) {
+        if self.no_shortcuts {
+            // Tests and the demo: nothing is written, nothing starts again.
             return;
         }
-        if self.no_shortcuts {
-            // Tests and the demo: nothing starts again.
+        if let Err(e) = crate::folders::save_location(loc) {
+            self.toast(crate::trf!("Not moved: {}", e), cx);
             return;
         }
         if let Ok(exe) = std::env::current_exe() {

@@ -708,7 +708,7 @@ pub fn emergency_kit(k: &Kit) -> Vec<u8> {
     d.section(next(), tr("On a new computer"), None);
     d.steps(&[
         tr("Install Cleis from github.com/matv-studio/Cleis/releases.").to_owned(),
-        tr("Choose Restore my vault, then one of the sync places above.").to_owned(),
+        tr("Choose I already have a vault, then one of the sync places above.").to_owned(),
         crate::trf!(
             "Type the master password — or the recovery key ({}) if it is lost.",
             recovery_n

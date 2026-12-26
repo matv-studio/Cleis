@@ -216,6 +216,21 @@ pub struct CopyPlace {
 }
 
 impl CopyPlace {
+    /// A copy kept in a folder.
+    pub fn folder(place: PathBuf, provider: Provider) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            provider,
+            place,
+            remote: None,
+            last_sync: None,
+            last_error: None,
+            kept: Kept::default(),
+            version: None,
+            busy: false,
+        }
+    }
+
     /// Where it is, as shown.
     pub fn label(&self) -> String {
         self.remote
@@ -311,6 +326,22 @@ pub fn load_config(vault: &Path) -> SyncConfig {
 }
 
 impl SyncConfig {
+    /// A file of a folder on this computer kept in step (D-314): the main place, or a copy when
+    /// there is one already.
+    pub fn keep_in_step(&mut self, file: &Path) {
+        if self.place.as_deref() == Some(file) || self.copies.iter().any(|c| c.place == file) {
+            return;
+        }
+        if self.place.is_none() {
+            self.place = Some(file.to_path_buf());
+            self.provider = Provider::Folder;
+            self.last_error = None;
+        } else {
+            self.copies
+                .push(CopyPlace::folder(file.to_path_buf(), Provider::Folder));
+        }
+    }
+
     /// Name of this device's place secret in the vault (audit L-8).
     pub fn secret_key(&self) -> String {
         format!("{}:{}", crate::remote::SECRET_SETTING, self.device)
@@ -394,17 +425,34 @@ pub(crate) fn stamp(ts: i64) -> String {
     )
 }
 
-/// Vault files in a folder chosen on a new device (screen 22), most recent first.
+/// The vaults of `dir`, or of its `Cleis` folder when it holds none: the most recent first, the
+/// doubles a synchronization program puts aside ("…_Conflict", "conflicted copy") last (D-314).
 pub fn find_vaults(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<(PathBuf, std::time::SystemTime)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "cleis"))
-        .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
-        .collect();
-    v.sort_by_key(|x| std::cmp::Reverse(x.1));
-    v.into_iter().map(|(p, _)| p).collect()
+    let list = |dir: &Path| {
+        let mut v: Vec<(bool, std::cmp::Reverse<std::time::SystemTime>, PathBuf)> =
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "cleis"))
+                .filter_map(|e| {
+                    let m = e.metadata().ok().filter(|m| m.is_file())?;
+                    let aside = e
+                        .file_name()
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains("conflict");
+                    Some((aside, std::cmp::Reverse(m.modified().ok()?), e.path()))
+                })
+                .collect();
+        v.sort();
+        v.into_iter().map(|(_, _, p)| p).collect::<Vec<_>>()
+    };
+    let here = list(dir);
+    if here.is_empty() {
+        return list(&dir.join("Cleis"));
+    }
+    here
 }
 
 /// Reads everything again from the vault (after a sync brought changes).
@@ -467,7 +515,7 @@ pub fn reload(s: &mut Session) -> cleis_store::Result<()> {
 }
 
 impl CleisApp {
-    fn save_sync(&mut self) {
+    pub(crate) fn save_sync(&mut self) {
         let path = self.path.clone();
         if let Some(s) = self.session() {
             save_config(&path, &s.sync);
@@ -502,17 +550,9 @@ impl CleisApp {
         if let Some(s) = self.session() {
             if s.sync.place.is_some() {
                 // Mockup 49f: a main place already: this one keeps a copy of it.
-                s.sync.copies.push(CopyPlace {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    provider,
-                    place: dir.join(name),
-                    remote: None,
-                    last_sync: None,
-                    last_error: None,
-                    kept: Kept::default(),
-                    version: None,
-                    busy: false,
-                });
+                s.sync
+                    .copies
+                    .push(CopyPlace::folder(dir.join(name), provider));
             } else {
                 s.sync.place = Some(dir.join(name));
                 s.sync.provider = provider;

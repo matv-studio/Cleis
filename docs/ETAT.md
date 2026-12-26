@@ -1,5 +1,15 @@
 # Cleis — état
 
+## 26/12/2026 — 0.5.9 en préparation (D-314, maquette 100)
+« I already have a vault », coffre dans un dossier synchronisé, « Keep a copy here ». Essais :
+`one_synchronized_folder_for_every_computer`, `vault_in_use_waits_until_kept_there`,
+`folders::tests`. PC du bureau injoignable : versions à construire sur GitHub (`tag.yml`,
+`inputs[build]=true`) ou au bureau quand il répond (réglages `_Outils` → `_Interne\_Tools\_Dev`
+à corriger d'abord : variables, WSL, tâche de l'émulateur, service de la CI, scripts
+`tools/local/`). À vérifier en vrai : un Mac dont le coffre est dans Synology Drive, le nom de la
+marque laissée par Synology Drive (`.SynologyWorkingDirectory`, non confirmé ; le nom du dossier et
+la case servent sinon).
+
 ## 25/12/2026 — à faire, pas urgent
 - Mac : certificat de signature stable, pour ne plus refaire l'autorisation Accessibilité à chaque
   version (« En suspens » 25) ; noms et étapes de macOS 27 dans la carte du remplissage (26).

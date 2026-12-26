@@ -374,6 +374,252 @@ fn first_vault_in_a_chosen_folder(cx: &mut TestAppContext) {
     assert!(window_has(cx, h, "vault-move"));
 }
 
+/// D-314 (mockup 100): one folder kept on three computers by another program. The first makes its
+/// vault there: Cleis works on this computer and leaves a copy in the folder; the others find it
+/// and use it; what each changes reaches the others.
+#[gpui_kit::test]
+fn one_synchronized_folder_for_every_computer(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("SynologyDrive").join("Cleis");
+    std::fs::create_dir_all(&shared).unwrap();
+    let file = shared.join("vault.cleis");
+    let pw = "a long enough password";
+    let name = |app: &Entity<CleisApp>, cx: &mut TestAppContext, n: &'static str| {
+        app.update(cx, |a, cx| {
+            let Phase::Main(s) = &mut a.phase else {
+                panic!()
+            };
+            let sp = s.vault.home_space();
+            s.vault.put_entry(&cleis_core::Entry::new(sp, n)).unwrap();
+            cleis_app::sync::reload(s).unwrap();
+            a.sync_now(cx);
+        });
+        cx.run_until_parked();
+    };
+    let names = |app: &Entity<CleisApp>, cx: &mut TestAppContext| -> Vec<String> {
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            assert_eq!(s.sync.last_error, None);
+            let mut v: Vec<String> = s.entries.iter().map(|e| e.name.clone()).collect();
+            v.sort();
+            v
+        })
+    };
+    // 1. The first computer.
+    let first = dir.path().join("mac/vault.cleis");
+    let (h, a) = open(cx, &first);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("local-only", cx));
+    let d = shared.clone();
+    a.update(cx, move |a, cx| a.set_vault_place(d, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "first-place-synced"));
+    a.read_with(cx, |a, _| {
+        let Phase::Welcome(w) = &a.phase else {
+            panic!()
+        };
+        assert!(w.synced && w.there.is_none());
+    });
+    act(cx, h, |w, cx| {
+        w.click("new-password", cx);
+        w.input(pw, cx);
+        w.click("confirm-password", cx);
+        w.input(pw, cx);
+        w.click("create", cx);
+    });
+    a.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(a.path, first);
+        assert_eq!(s.sync.place.as_deref(), Some(file.as_path()));
+    });
+    assert!(first.exists() && file.exists());
+    assert!(!cleis_app::folders::in_use_elsewhere(&file));
+    name(&a, cx, "Example Wiki");
+    // 2. The second goes through "New vault": the one there is offered instead.
+    let second = dir.path().join("pc/vault.cleis");
+    let (h2, b) = open(cx, &second);
+    cx.run_until_parked();
+    act(cx, h2, |w, cx| w.click("local-only", cx));
+    let d = shared.clone();
+    b.update(cx, move |a, cx| a.set_vault_place(d, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h2, "first-place-there") && !window_has(cx, h2, "create"));
+    act(cx, h2, |w, cx| w.click("use-there", cx));
+    assert!(window_has(cx, h2, "found-0") && !window_has(cx, h2, "local-only"));
+    act(cx, h2, |w, cx| {
+        w.click("restore-password", cx);
+        w.input(pw, cx);
+        w.click("restore-go", cx);
+    });
+    assert_eq!(names(&b, cx), ["Example Wiki"]);
+    // 3. The third chooses "I already have a vault", its parent folder, a double beside the file.
+    std::fs::write(
+        shared.join("vault_PC_Dec-26-101500-2026_Conflict.cleis"),
+        b"put aside",
+    )
+    .unwrap();
+    let third = dir.path().join("laptop/vault.cleis");
+    let (h3, c) = open(cx, &third);
+    cx.run_until_parked();
+    act(cx, h3, |w, cx| w.click("have-vault", cx));
+    let up = dir.path().join("SynologyDrive");
+    c.update(cx, move |a, cx| a.restore_found(up, cx));
+    cx.run_until_parked();
+    c.read_with(cx, |a, _| {
+        let Phase::Welcome(w) = &a.phase else {
+            panic!()
+        };
+        let r = w.restore.as_ref().unwrap();
+        assert_eq!(r.found.len(), 2);
+        assert_eq!(r.found[r.chosen], file);
+    });
+    act(cx, h3, |w, cx| {
+        w.click("restore-password", cx);
+        w.input(pw, cx);
+        w.click("restore-go", cx);
+    });
+    // Each its own change, made before any of them sees the others'.
+    name(&c, cx, "Laptop's");
+    name(&b, cx, "PC's");
+    name(&a, cx, "Mac's");
+    for x in [&a, &b, &c, &a] {
+        x.update(cx, |a, cx| a.sync_now(cx));
+        cx.run_until_parked();
+    }
+    let all = ["Example Wiki", "Laptop's", "Mac's", "PC's"];
+    for x in [&a, &b, &c] {
+        assert_eq!(names(x, cx), all);
+    }
+}
+
+/// D-314: the vault another computer works in, inside the shared folder: not written from here.
+/// Once that computer keeps its own copy, the same file is used, and both stay in step (the
+/// computer linked to it before has nothing to change).
+#[gpui_kit::test]
+fn vault_in_use_waits_until_kept_there(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("Dropbox/Cleis");
+    std::fs::create_dir_all(&shared).unwrap();
+    let live = shared.join("vault.cleis");
+    cleis_app::demo::create(&live).unwrap();
+    // A computer linked to that very file by an earlier version.
+    let linked = dir.path().join("old/vault.cleis");
+    std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    std::fs::copy(&live, &linked).unwrap();
+    // The one that works in it, with its own files beside.
+    cleis_app::sync::save_config(&live, &Default::default());
+    {
+        let v = cleis_store::LockedVault::open(&live)
+            .unwrap()
+            .unlock(cleis_app::demo::PASSWORD)
+            .unwrap();
+        v.put_entry(&cleis_core::Entry::new(
+            v.home_space(),
+            "Written on the Mac",
+        ))
+        .unwrap();
+    }
+    let path = dir.path().join("pc/vault.cleis");
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("have-vault", cx));
+    let d = shared.clone();
+    app.update(cx, move |a, cx| a.restore_found(d, cx));
+    cx.run_until_parked();
+    assert!(window_has(cx, h, "have-in-use"));
+    assert!(!window_has(cx, h, "restore-go") && !window_has(cx, h, "restore-password"));
+    let before = std::fs::read(&live).unwrap();
+    // On the Mac: Keep a copy here.
+    let home = dir.path().join("mac");
+    std::fs::create_dir_all(&home).unwrap();
+    let k = cleis_app::folders::keep_here(&live, &home, cleis_core::now()).unwrap();
+    k.settle(&shared, &home);
+    assert_eq!(std::fs::read(&live).unwrap().len(), before.len());
+    // Looked at again when drawn ("Look again" draws it).
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("restore-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("restore-go", cx);
+    });
+    let unlock = |p: &std::path::Path| {
+        cleis_store::LockedVault::open(p)
+            .unwrap()
+            .unlock(cleis_app::demo::PASSWORD)
+            .unwrap()
+    };
+    let (mut mac, mut old) = (unlock(&k.vault), unlock(&linked));
+    old.put_entry(&cleis_core::Entry::new(
+        old.home_space(),
+        "Written on the old one",
+    ))
+    .unwrap();
+    app.update(cx, |a, cx| {
+        let Phase::Main(s) = &mut a.phase else {
+            panic!()
+        };
+        s.vault
+            .put_entry(&cleis_core::Entry::new(
+                s.vault.home_space(),
+                "Written on the PC",
+            ))
+            .unwrap();
+        a.sync_now(cx);
+    });
+    cx.run_until_parked();
+    for v in [&mut old, &mut mac] {
+        v.sync_with(&live).unwrap();
+    }
+    app.update(cx, |a, cx| a.sync_now(cx));
+    cx.run_until_parked();
+    old.sync_with(&live).unwrap();
+    let wrote = |v: &cleis_store::Vault| {
+        v.entries()
+            .unwrap()
+            .iter()
+            .filter(|e| e.name.starts_with("Written on"))
+            .count()
+    };
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(wrote(&s.vault), 3);
+    });
+    assert_eq!((wrote(&old), wrote(&mac)), (3, 3));
+}
+
+/// D-314: Settings › Sync & backups says that the vault is worked in inside a synchronized
+/// folder; moving a vault into one keeps a copy in step there instead.
+#[gpui_kit::test]
+fn vault_in_a_synchronized_folder_said_and_not_moved_there(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Dropbox/demo.cleis");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    cleis_app::demo::create(&path).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("unlock", cx);
+    });
+    act(cx, h, |w, cx| w.click("tab-Settings", cx));
+    act(cx, h, |w, cx| w.click("set-Sync & backups", cx));
+    assert!(window_has(cx, h, "vault-synced"));
+    let to = dir.path().join("SynologyDrive");
+    std::fs::create_dir_all(&to).unwrap();
+    let d = to.clone();
+    app.update(cx, move |a, cx| a.ask_vault_move(d, cx));
+    cx.run_until_parked();
+    act(cx, h, |w, cx| w.click("confirm-ok", cx));
+    app.read_with(cx, |a, _| {
+        let Phase::Main(s) = &a.phase else { panic!() };
+        assert_eq!(a.path, path);
+        assert_eq!(s.sync.place, Some(to.join("demo.cleis")));
+    });
+    assert!(to.join("demo.cleis").exists());
+}
+
 /// Scenario: first launch creates a vault, then the vault survives a restart.
 #[gpui_kit::test]
 fn first_launch_creates_vault(cx: &mut TestAppContext) {
@@ -1434,7 +1680,7 @@ fn restore_from_folder(cx: &mut TestAppContext) {
     let path = dir.path().join("new-pc/vault.cleis");
     let (h, app) = open(cx, &path);
     cx.run_until_parked();
-    act(cx, h, |w, cx| w.click("restore", cx));
+    act(cx, h, |w, cx| w.click("have-vault", cx));
     app.update(cx, |a, cx| a.restore_found(place_dir.clone(), cx));
     act(cx, h, |w, cx| {
         w.click("restore-password", cx);

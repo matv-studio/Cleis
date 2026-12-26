@@ -306,12 +306,21 @@ pub fn dialog(c: &Confirm, t: &Tokens, cx: &mut Context<CleisApp>) -> Div {
                             )
                         })
                         .child(
-                            button("confirm-ok", t, BtnKind::Danger, false)
-                                .child(crate::i18n::tr_dynamic(&c.button))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.confirmed(window, cx)),
-                                )
-                                .test_support(),
+                            button(
+                                "confirm-ok",
+                                t,
+                                match c.action {
+                                    // Nothing is taken away (D-314).
+                                    ConfirmAction::KeepHere | ConfirmAction::KeepInStep => {
+                                        BtnKind::Primary
+                                    }
+                                    _ => BtnKind::Danger,
+                                },
+                                false,
+                            )
+                            .child(crate::i18n::tr_dynamic(&c.button))
+                            .on_click(cx.listener(|this, _, window, cx| this.confirmed(window, cx)))
+                            .test_support(),
                         ),
                 ),
         )
@@ -614,6 +623,12 @@ impl CleisApp {
                 }
             }
             ConfirmAction::MoveVault => self.move_vault_and_restart(cx),
+            ConfirmAction::KeepInStep => {
+                if let Some(dir) = s.vault_move_to.take() {
+                    self.set_sync_folder(&dir, crate::sync::Provider::Folder, cx);
+                }
+            }
+            ConfirmAction::KeepHere => self.leave(super::leaving::Leave::KeepHere, cx),
             ConfirmAction::DeleteLocalCalendar => self.delete_local_calendar(cx),
             ConfirmAction::MakeReadable(id, p) => self.apply_protection(id, p, cx),
             ConfirmAction::DisconnectAccount => {

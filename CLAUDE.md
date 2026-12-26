@@ -4,7 +4,7 @@ Gestionnaire de mots de passe et carnet de contacts interne (Windows, macOS), us
 d'équipe. Rust, interface GPUI (rendu GPU natif). Dépôt public `matv-studio/Cleis`.
 
 ## Reprise
-1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-313,
+1. Lire `docs/ETAT.md` (où on en est, prochaines étapes) puis `docs/DECISIONS.md` (D-01 à D-314,
    « En suspens »). Les décisions récentes priment sur les anciennes qu'elles remplacent.
    Agenda, tâches, réunions, projets, pages : `docs/CONCEPTION-travail.md` (proposition du 29/11,
    tours suivants § 12-14 ; tout pour la 0.3.0, D-141) ; scripts des maquettes : `design/tools/travail/`.
@@ -1083,3 +1083,8 @@ est dans le `CLAUDE.md` de Seamline (`SeamlineServer_X.Y.Z_x86_64.qpkg`, puis
   `vault.has_unread(sorte, espace)`.
 - Restauration (D-313) : `sync::brought_back` ; une sorte nouvelle qui appartient à un compte ou à
   l'ordinateur s'ajoute à `STAY` dans `Vault::restore_from`.
+- Coffre et dossier synchronisé (D-314) : jamais un coffre ouvert là où un autre programme écrit ;
+  `folders::synced_by`, `in_use_elsewhere`, `keep_here` (au démarrage, rien retiré avant que
+  `location.json` soit écrit). Démo `--welcome-have DOSSIER`, `--welcome-place DOSSIER` ; une démo
+  dont le coffre est dans un tel dossier : `TMPDIR=/tmp/x/Dropbox`. Tout ce qui déplace un coffre
+  appelle `stack_stays`.

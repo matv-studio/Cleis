@@ -103,6 +103,9 @@ pub struct Location {
     pub move_to: Option<PathBuf>,
     /// D-296: the Stack folder chosen in Settings (else `Stack` beside the vault).
     pub stack: Option<PathBuf>,
+    /// D-314: at the next start, the vault kept on this computer and the folder it was in kept
+    /// in step (`keep_here`).
+    pub keep_here: bool,
 }
 
 fn location_file() -> Option<PathBuf> {
@@ -144,9 +147,46 @@ pub fn start() -> PathBuf {
         Some(v) => v.clone(),
         None => moved_from_old(),
     };
+    if std::mem::take(&mut loc.keep_here) {
+        if let Some(d) = data_dir() {
+            clean_cut_short(&d);
+        }
+        let to = home_for_vault();
+        let r = keep_here(&vault, &to, cleis_core::now()).and_then(|k| {
+            let mut l = loc.clone();
+            stack_stays(&mut l, &vault);
+            l.vault = (k.vault != default_vault()).then(|| k.vault.clone());
+            if let Err(e) = save_location(&l) {
+                k.undo(&to);
+                return Err(e);
+            }
+            Ok((k, l))
+        });
+        match r {
+            Ok((k, l)) => {
+                if let Some(from) = vault.parent() {
+                    k.settle(from, &to);
+                }
+                log(
+                    &to,
+                    &format!("vault kept here, its shared copy at {}", vault.display()),
+                );
+                loc = l;
+                vault = k.vault;
+            }
+            Err(why) => {
+                log(&to, &format!("vault not kept here: {why}"));
+                if let Ok(mut n) = NOTICE.lock() {
+                    *n = Some(why);
+                }
+                let _ = save_location(&loc);
+            }
+        }
+    }
     if let Some(to) = loc.move_to.take() {
         match move_vault(&vault, &to) {
             Outcome::Moved(n) => {
+                stack_stays(&mut loc, &vault);
                 vault = to.join(vault.file_name().unwrap_or("vault.cleis".as_ref()));
                 log(&to, &format!("vault moved here: {n} files"));
                 if let Some(d) = data_dir() {
@@ -167,6 +207,250 @@ pub fn start() -> PathBuf {
         let _ = save_location(&loc);
     }
     vault
+}
+
+/// The Stack folder beside a vault that goes elsewhere stays where it is, and is written down:
+/// it holds the contents of the Library's files (D-296), which no longer are in the vault file.
+/// Before 0.5.9 a moved vault looked for them beside its new place (D-314).
+fn stack_stays(loc: &mut Location, vault: &Path) {
+    if loc.stack.is_none() {
+        let beside = crate::stack_dir::default_for(vault);
+        if beside.is_dir() {
+            loc.stack = Some(beside);
+        }
+    }
+}
+
+/// D-314: where a vault taken out of a synchronized folder is kept: Cleis' data folder, or a
+/// folder in it when a vault is there already.
+fn home_for_vault() -> PathBuf {
+    let d = data_dir().unwrap_or_else(|| PathBuf::from("."));
+    let taken = std::fs::read_dir(&d)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("vault.cleis"));
+    if taken {
+        return (1..)
+            .map(|n| d.join(format!("Vault {n}")))
+            .find(|p| !p.exists())
+            .unwrap_or(d);
+    }
+    d
+}
+
+/// Files beside a vault that only the computer working in it writes: a copy kept in step at a
+/// place never has them. There, the vault is open somewhere: nothing else may write it.
+pub fn in_use_elsewhere(vault: &Path) -> bool {
+    [".sync.json", ".device", ".unlock"].iter().any(|x| {
+        let mut p = vault.as_os_str().to_owned();
+        p.push(x);
+        Path::new(&p).exists()
+    })
+}
+
+/// D-314: whether `dir` is kept on several computers by another program (Synology Drive,
+/// OneDrive, Dropbox…) or is on a network share: a vault must not be worked in there (it is a
+/// database, replaced whole by the program while Cleis has it open). Told by the marks these
+/// programs leave in the folder they keep, then by the usual names. `None` is not a proof: the
+/// user can say so too.
+pub fn synced_by(dir: &Path) -> Option<&'static str> {
+    const MARKS: [(&str, &str); 7] = [
+        (".SynologyWorkingDirectory", "Synology Drive"),
+        (".SynologyDrive", "Synology Drive"),
+        (".dropbox", "Dropbox"),
+        (".dropbox.cache", "Dropbox"),
+        (".stfolder", "Syncthing"),
+        (".nextcloudsync.log", "Nextcloud"),
+        (".owncloudsync.log", "ownCloud"),
+    ];
+    for d in dir.ancestors() {
+        if let Some((_, by)) = MARKS.iter().find(|(m, _)| d.join(m).exists()) {
+            return Some(by);
+        }
+    }
+    let shown = dir.to_string_lossy();
+    if shown.starts_with("\\\\") && !shown.starts_with("\\\\?\\") {
+        return Some("Network share");
+    }
+    for part in dir.components() {
+        let n: String = part
+            .as_os_str()
+            .to_string_lossy()
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
+        for (start, by) in [
+            ("synologydrive", "Synology Drive"),
+            ("cloudstation", "Synology Drive"),
+            ("onedrive", "OneDrive"),
+            ("dropbox", "Dropbox"),
+            ("googledrive", "Google Drive"),
+            ("nextcloud", "Nextcloud"),
+            ("owncloud", "ownCloud"),
+            ("iclouddrive", "iCloud Drive"),
+            ("mobiledocuments", "iCloud Drive"),
+            ("kdrive", "kDrive"),
+            ("pclouddrive", "pCloud"),
+        ] {
+            if n.starts_with(start) {
+                return Some(by);
+            }
+        }
+    }
+    None
+}
+
+/// What `keep_here` did: the new vault, what it made (undone if it cannot be written down), and
+/// what is left where the vault was, taken away once it is.
+#[derive(Debug)]
+pub struct KeptHere {
+    pub vault: PathBuf,
+    made: Vec<PathBuf>,
+    left: Vec<PathBuf>,
+}
+
+/// Lists what a `keep_here` under way makes, so that one cut short (a power cut) is cleaned up
+/// at the next start and done again.
+const UNDER_WAY: &str = "keep-here.partial";
+
+/// A `keep_here` cut short: what it had made taken away (only that: its list was written first,
+/// of files that did not exist). The vault and its files are still where they were.
+fn clean_cut_short(to: &Path) {
+    let mark = to.join(UNDER_WAY);
+    let Ok(list) = std::fs::read_to_string(&mark) else {
+        return;
+    };
+    for line in list.lines().filter(|l| !l.is_empty()) {
+        let _ = std::fs::remove_file(to.join(line));
+    }
+    let _ = std::fs::remove_file(&mark);
+}
+
+/// D-314 (mockup 100): the vault worked in inside a synchronized folder is copied to `to`, on
+/// this computer, where Cleis works from then on; the file stays where it was, under the same
+/// name, as the copy kept in step: the other computers keep their link to it. What lives beside
+/// it (`vault.cleis.*`, the backups) is copied too, and a backup made. Nothing is taken away from
+/// where the vault was before the new place is written down (`KeptHere::settle`): cut short or
+/// refused at any moment, Cleis opens the vault where it was.
+pub fn keep_here(vault: &Path, to: &Path, now: i64) -> Result<KeptHere, String> {
+    let (Some(from), Some(name)) = (vault.parent(), vault.file_name()) else {
+        return Err("the vault has no folder".into());
+    };
+    if !vault.exists() {
+        return Err("the vault is not where it was".into());
+    }
+    if same_dir(from, to) {
+        return Err("the vault is there already".into());
+    }
+    let text = |e: std::io::Error| e.to_string();
+    let new = to.join(name);
+    // 1. Everything in the one file (a run that did not quit leaves some beside it), and sound.
+    cleis_store::settle(vault)?;
+    quick_check(vault)?;
+    // 2. What goes with this computer: the files named after the vault, each backup.
+    let name = name.to_string_lossy().into_owned();
+    let mut copies: Vec<(PathBuf, PathBuf)> = vec![];
+    for e in std::fs::read_dir(from).map_err(text)?.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(&format!("{name}.")) {
+            let mut l = vec![];
+            files(from, &e.path(), &mut l).map_err(text)?;
+            copies.extend(
+                l.into_iter()
+                    .map(|(rel, _)| (from.join(&rel), to.join(&rel))),
+            );
+        }
+    }
+    let mut left: Vec<PathBuf> = copies.iter().map(|(a, _)| a.clone()).collect();
+    let kept = to.join("backups");
+    for (b, _, _) in crate::sync::backups(vault) {
+        let there = kept.join(b.file_name().unwrap_or_default());
+        left.push(b.clone());
+        if !there.exists() {
+            copies.push((b, there));
+        }
+    }
+    copies.push((
+        vault.to_path_buf(),
+        kept.join(format!("vault-{}.cleis", crate::sync::stamp(now))),
+    ));
+    copies.push((vault.to_path_buf(), new.clone()));
+    if let Some((_, t)) = copies.iter().find(|(_, t)| t.exists()) {
+        return Err(format!("{} is already there", t.display()));
+    }
+    // 3. Copied and compared, what is made being written down first.
+    std::fs::create_dir_all(&kept).map_err(text)?;
+    let mut list: Vec<String> = copies
+        .iter()
+        .filter_map(|(_, t)| Some(t.strip_prefix(to).ok()?.to_string_lossy().into_owned()))
+        .collect();
+    let config = crate::sync::config_path(Path::new(&name));
+    list.push(config.to_string_lossy().into_owned());
+    std::fs::write(to.join(UNDER_WAY), list.join("\n")).map_err(text)?;
+    let done = KeptHere {
+        vault: new.clone(),
+        made: copies.iter().map(|(_, t)| t.clone()).collect(),
+        left,
+    };
+    let r = (|| -> Result<(), String> {
+        for (a, b) in &copies {
+            if let Some(d) = b.parent() {
+                std::fs::create_dir_all(d).map_err(text)?;
+            }
+            std::fs::copy(a, b).map_err(text)?;
+            if sha_file(a).map_err(text)? != sha_file(b).map_err(text)? {
+                return Err(format!("{} did not arrive whole", b.display()));
+            }
+        }
+        quick_check(&new)
+    })();
+    if let Err(e) = r {
+        done.undo(to);
+        return Err(e);
+    }
+    // 4. The file left there, kept in step from now on.
+    let mut c = crate::sync::load_config(&new);
+    // The local copies of the network places (`vault.cleis.remote…`) came along.
+    let follow = |p: &mut PathBuf| {
+        if let Ok(rel) = p.strip_prefix(from)
+            && *p != vault
+            && to.join(rel).exists()
+        {
+            *p = to.join(rel);
+        }
+    };
+    if let Some(p) = c.place.as_mut() {
+        follow(p);
+    }
+    for x in &mut c.copies {
+        follow(&mut x.place);
+    }
+    c.keep_in_step(vault);
+    crate::sync::save_config(&new, &c);
+    Ok(done)
+}
+
+impl KeptHere {
+    /// Nothing made is left.
+    pub fn undo(&self, to: &Path) {
+        for f in &self.made {
+            let _ = std::fs::remove_file(f);
+        }
+        let _ = std::fs::remove_file(crate::sync::config_path(&self.vault));
+        let _ = std::fs::remove_file(to.join(UNDER_WAY));
+    }
+
+    /// The new place written down: this computer's files taken away from the shared folder.
+    pub fn settle(&self, from: &Path, to: &Path) {
+        for f in &self.left {
+            let _ = std::fs::remove_file(f);
+        }
+        // Emptied folders only.
+        let _ = std::fs::remove_dir(from.join("backups"));
+        let _ = std::fs::remove_file(to.join(UNDER_WAY));
+    }
 }
 
 /// D-209 at start: the vault to open once the old folder is dealt with.
@@ -512,6 +796,145 @@ mod tests {
         std::fs::create_dir_all(&old.data).unwrap();
         std::fs::create_dir_all(&old.config).unwrap();
         (old, root.join("Roaming/Cleis"))
+    }
+
+    /// Every file under `d` with its contents (to tell that nothing changed).
+    fn all(d: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut l = vec![];
+        files(d, d, &mut l).unwrap();
+        l.sort();
+        l.into_iter()
+            .map(|(p, _)| (p.clone(), std::fs::read(d.join(p)).unwrap()))
+            .collect()
+    }
+
+    /// D-314: a vault worked in inside a synchronized folder: kept here, the shared file at the
+    /// same place under the same name, this computer's files gone from there.
+    #[test]
+    fn vault_kept_here_and_shared_copy_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("SynologyDrive/Cleis");
+        let home = dir.path().join("home/Cleis");
+        std::fs::create_dir_all(shared.join("backups")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let v = shared.join("vault.cleis");
+        vault_at(&v);
+        std::fs::write(shared.join("vault.cleis.unlock"), b"u").unwrap();
+        std::fs::write(shared.join("vault.cleis.device"), b"d").unwrap();
+        std::fs::write(shared.join("vault.cleis.remote"), b"r").unwrap();
+        std::fs::write(shared.join("backups/vault-1.cleis"), b"b").unwrap();
+        crate::sync::save_config(
+            &v,
+            &crate::sync::SyncConfig {
+                place: Some(shared.join("vault.cleis.remote")),
+                ..Default::default()
+            },
+        );
+        std::fs::write(shared.join("notes.txt"), b"mine").unwrap();
+        assert!(in_use_elsewhere(&v));
+        let k = keep_here(&v, &home, 1_800_000_000).unwrap();
+        // Before the new place is written down, everything is still where it was.
+        assert!(in_use_elsewhere(&v) && shared.join("backups/vault-1.cleis").exists());
+        k.settle(&shared, &home);
+        assert_eq!(k.vault, home.join("vault.cleis"));
+        quick_check(&k.vault).unwrap();
+        assert!(v.exists() && !in_use_elsewhere(&v));
+        assert_eq!(std::fs::read(shared.join("notes.txt")).unwrap(), b"mine");
+        let left: Vec<PathBuf> = all(&shared).into_iter().map(|(p, _)| p).collect();
+        assert_eq!(left, [PathBuf::from("notes.txt"), "vault.cleis".into()]);
+        assert_eq!(
+            std::fs::read(home.join("vault.cleis.unlock")).unwrap(),
+            b"u"
+        );
+        // The backup of that day beside the one there was.
+        assert_eq!(crate::sync::backups(&k.vault).len(), 2);
+        // A main place already: kept, the shared file a copy place beside it.
+        let c = crate::sync::load_config(&k.vault);
+        assert_eq!(c.place, Some(home.join("vault.cleis.remote")));
+        assert_eq!(c.copies.len(), 1);
+        assert_eq!(c.copies[0].place, v);
+        assert!(!home.join(UNDER_WAY).exists());
+    }
+
+    /// Refused or cut short at any file: the shared folder is as it was, and the next try works.
+    #[test]
+    fn keep_here_cut_short_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("Dropbox");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let v = shared.join("vault.cleis");
+        vault_at(&v);
+        cleis_store::settle(&v).unwrap();
+        std::fs::write(shared.join("vault.cleis.unlock"), b"u").unwrap();
+        let before = all(&shared);
+        // A file in the way: refused.
+        std::fs::write(home.join("vault.cleis.unlock"), b"other").unwrap();
+        assert!(keep_here(&v, &home, 1).is_err());
+        assert_eq!(all(&shared), before);
+        assert_eq!(all(&home).len(), 1);
+        std::fs::remove_file(home.join("vault.cleis.unlock")).unwrap();
+        // The power cut once everything is copied, before the place is written down.
+        let k = keep_here(&v, &home, 1).unwrap();
+        drop(k);
+        assert_eq!(all(&shared), before);
+        clean_cut_short(&home);
+        let left: Vec<_> = all(&home).into_iter().map(|(p, _)| p).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // A damaged vault is not copied.
+        let bad = shared.join("bad.cleis");
+        std::fs::write(&bad, b"not a database at all, whatever its name says").unwrap();
+        assert!(keep_here(&bad, &home, 2).is_err());
+    }
+
+    /// A vault that goes elsewhere leaves its Stack folder, and still finds it (D-314).
+    #[test]
+    fn stack_folder_found_after_a_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = dir.path().join("a/vault.cleis");
+        let mut loc = Location::default();
+        stack_stays(&mut loc, &v);
+        assert_eq!(loc.stack, None);
+        std::fs::create_dir_all(dir.path().join("a/Stack")).unwrap();
+        stack_stays(&mut loc, &v);
+        assert_eq!(loc.stack, Some(dir.path().join("a/Stack")));
+        // The one chosen in Settings stays the one.
+        stack_stays(&mut loc, &dir.path().join("b/vault.cleis"));
+        assert_eq!(loc.stack, Some(dir.path().join("a/Stack")));
+    }
+
+    #[test]
+    fn synchronized_folders_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::create_dir_all(d.join("Perso/Cleis")).unwrap();
+        assert_eq!(synced_by(&d.join("Perso/Cleis")), None);
+        std::fs::create_dir_all(d.join("Perso/.SynologyWorkingDirectory")).unwrap();
+        assert_eq!(synced_by(&d.join("Perso/Cleis")), Some("Synology Drive"));
+        for (p, by) in [
+            ("/Users/lea/SynologyDrive/Cleis", "Synology Drive"),
+            (
+                "/Users/lea/Library/CloudStorage/OneDrive-Example/x",
+                "OneDrive",
+            ),
+            (
+                "/Users/lea/Library/CloudStorage/GoogleDrive-a@example-studio.com/My Drive",
+                "Google Drive",
+            ),
+            (
+                "/Users/lea/Library/Mobile Documents/com~apple~CloudDocs",
+                "iCloud Drive",
+            ),
+            ("/home/lea/Dropbox (Personal)/Cleis", "Dropbox"),
+        ] {
+            assert_eq!(synced_by(Path::new(p)), Some(by), "{p}");
+        }
+        assert_eq!(
+            synced_by(Path::new("\\\\nas\\home\\Cleis")),
+            Some("Network share")
+        );
+        assert_eq!(synced_by(Path::new("/Users/lea/Documents/Cleis")), None);
     }
 
     #[test]

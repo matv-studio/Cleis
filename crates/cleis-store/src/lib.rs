@@ -82,7 +82,7 @@ pub use adopt::Imported;
 pub use org::{Rekeyed, Waiting, open_space_info, seal_space_info};
 pub use sync::{
     Copier, FilesPlan, LeftOut, Listed, Restored, SyncReport, piece_name, pieces_listed,
-    quick_check,
+    quick_check, settle,
 };
 pub use unlock::{format_recovery, parse_recovery};
 
