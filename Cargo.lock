@@ -1541,7 +1541,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cleis-android"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-app"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-autofill"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-core"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "csv",
  "data-encoding",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-media"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "cpal",
  "craft-audio",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-mobile"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-places"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "cleis-core",
  "data-encoding",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-store"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "cleis-core",
  "rusqlite",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "cleis-webview"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
