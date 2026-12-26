@@ -528,6 +528,15 @@ fn calendar_days_events_and_tasks(cx: &mut TestAppContext) {
     assert_eq!(session(cx, &app, |s| s.cal.view), CalView::Week);
     assert!(has(cx, h, "m-week-area"));
     act(cx, h, |w, cx| w.click("m-cal-view-month", cx));
+    assert!(has(cx, h, &format!("m-mday-{}", today + 8)));
+    // (Eight days later may be the next month: back to today's.)
+    app.update(cx, |a, cx| {
+        if let Phase::Main(s) = &mut a.phase {
+            s.cal.day = today;
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
     assert!(has(cx, h, &format!("m-mday-{today}")));
     act(cx, h, |w, cx| w.click(format!("m-mday-{today}"), cx));
     assert_eq!(session(cx, &app, |s| s.cal.day), today);
