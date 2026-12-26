@@ -9,6 +9,10 @@
 `tools/local/`). À vérifier en vrai : un Mac dont le coffre est dans Synology Drive, le nom de la
 marque laissée par Synology Drive (`.SynologyWorkingDirectory`, non confirmé ; le nom du dossier et
 la case servent sinon).
+Essais Mac chez GitHub (premier passage complet, 26/12) : `cleis-app --lib` vert ; deux essais de
+fenêtre d'avant la 0.5.9 à regarder sur un Mac : `another_vault_without_a_password` ne finit jamais
+(sans doute le trousseau, non vérifié), `a_nas_by_webdav` échoue. Exclus du job `test-macos`, comme
+dans `check.ps1`.
 
 ## 25/12/2026 — à faire, pas urgent
 - Mac : certificat de signature stable, pour ne plus refaire l'autorisation Accessibilité à chaque
