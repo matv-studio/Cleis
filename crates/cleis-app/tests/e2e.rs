@@ -588,6 +588,44 @@ fn vault_in_use_waits_until_kept_there(cx: &mut TestAppContext) {
     assert_eq!((wrote(&old), wrote(&mac)), (3, 3));
 }
 
+/// D-314: Add a place, for a computer that has a vault already: refused while another computer
+/// works in the folder's own, taken once it does not.
+#[gpui_kit::test]
+fn a_place_in_use_elsewhere_is_not_added(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pc/vault.cleis");
+    let shared = dir.path().join("SynologyDrive");
+    for d in [path.parent().unwrap(), &shared] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    cleis_app::demo::create(&path).unwrap();
+    std::fs::copy(&path, shared.join("vault.cleis")).unwrap();
+    let device = shared.join("vault.cleis.device");
+    std::fs::write(&device, b"the mac").unwrap();
+    let before = std::fs::read(shared.join("vault.cleis")).unwrap();
+    let (h, app) = open(cx, &path);
+    cx.run_until_parked();
+    act(cx, h, |w, cx| {
+        w.click("master-password", cx);
+        w.input(cleis_app::demo::PASSWORD, cx);
+        w.click("unlock", cx);
+    });
+    let add = |cx: &mut TestAppContext| {
+        app.update(cx, |a, cx| {
+            a.set_sync_folder(&shared, cleis_app::sync::Provider::Folder, cx)
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            let Phase::Main(s) = &a.phase else { panic!() };
+            s.sync.place.clone()
+        })
+    };
+    assert_eq!(add(cx), None);
+    assert_eq!(std::fs::read(shared.join("vault.cleis")).unwrap(), before);
+    std::fs::remove_file(&device).unwrap();
+    assert_eq!(add(cx), Some(shared.join("vault.cleis")));
+}
+
 /// D-314: Settings › Sync & backups says that the vault is worked in inside a synchronized
 /// folder; moving a vault into one keeps a copy in step there instead.
 #[gpui_kit::test]

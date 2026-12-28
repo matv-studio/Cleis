@@ -547,6 +547,18 @@ impl CleisApp {
             .file_name()
             .map(|n| n.to_owned())
             .unwrap_or_else(|| "vault.cleis".into());
+        // D-314: the vault another computer works in is not written from here.
+        if crate::folders::in_use_elsewhere(&dir.join(&name)) {
+            self.toast(
+                format!(
+                    "{}. {}",
+                    crate::i18n::tr("This vault is open on another computer"),
+                    crate::i18n::tr("There: Settings › Sync & backups › Keep a copy here")
+                ),
+                cx,
+            );
+            return;
+        }
         if let Some(s) = self.session() {
             if s.sync.place.is_some() {
                 // Mockup 49f: a main place already: this one keeps a copy of it.

@@ -4650,7 +4650,8 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     retiré, repris proprement après une coupure (`keep-here.partial`). Le fichier garde sa place
     et son nom : les ordinateurs déjà liés n'ont rien à changer. Rien d'automatique.
   - Un coffre que l'ordinateur d'à côté a ouvert (`in_use_elsewhere` : ses fichiers
-    `.sync.json`, `.device`, `.unlock` à côté) n'est pas repris d'ici : on dit quoi faire là-bas.
+    `.sync.json`, `.device`, `.unlock` à côté) n'est pas repris d'ici, ni par le premier écran ni
+    par « Add a place » : on dit quoi faire là-bas.
   - Défaut trouvé en route : Move… (D-211) laissait le dossier Stack (contenus des fichiers,
     D-296) et le cherchait à côté du nouvel emplacement ; `stack_stays` le note dans
     `location.json`. Un coffre déplacé avec 0.5.4 à 0.5.8 : redonner son ancien dossier Stack
