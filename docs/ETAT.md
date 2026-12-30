@@ -1,6 +1,11 @@
 # Cleis — état
 
-## 26/12/2026 — 0.5.9 en préparation (D-314, maquette 100)
+## 30/12/2026 — 0.5.9 construite sur GitHub (Seamline 0.5.10, D-314, maquette 100)
+Brouillon, l'utilisateur publie. Ordre conseillé quand un coffre est dans un dossier synchronisé :
+l'ordinateur qui l'ouvre d'abord (mise à jour, « Keep a copy here »), attendre la synchronisation
+du dossier, puis les autres (« I already have a vault »). Ajoutés après le 26/12 : garde de Add a
+place, clé du trousseau faite une seule fois (Mac), zbus et zvariant (avis RUSTSEC, Linux).
+CI Windows (PC) rouge tant que `cargo` n'y est pas retrouvé (réglages ci-dessous).
 « I already have a vault », coffre dans un dossier synchronisé, « Keep a copy here ». Essais :
 `one_synchronized_folder_for_every_computer`, `vault_in_use_waits_until_kept_there`,
 `folders::tests`. PC du bureau injoignable : versions à construire sur GitHub (`tag.yml`,
