@@ -354,6 +354,10 @@ fn device_key(create: bool) -> Result<seamline_crypto::SymmetricKey, String> {
     use security_framework::passwords::{
         PasswordOptions, generic_password, set_generic_password_options,
     };
+    // One at a time: two asking at once the first time would each make a key, the second one
+    // replacing the first, and what the first had sealed would never open again (30/12/2026).
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     match generic_password(PasswordOptions::new_generic_password(
         KEYCHAIN_SERVICE,
         KEYCHAIN_ACCOUNT,
