@@ -3964,6 +3964,15 @@ Gestionnaire de mots de passe interne, usage personnel et d'équipe. Décisions 
     Protection Override » (27.3, appli à ajouter avec +, niveau d'accès à choisir). La carte et
     les messages de Cleis disent encore « Accessibility ». À essayer en 27.3 : l'adresse ouverte
     par Allow (`ACCESSIBILITY_PANE`) et l'accès limité à des applis choisies.
+27. **Doublons à l'import des mots de passe** (01/01/2027, à faire, pas urgent ; l'utilisateur fait
+    attention en attendant). Essayé sur la 0.5.9 : `import_csv::already_there` compare espace, nom
+    et identifiant, avec l'espace d'arrivée (`import::review`, avant que les dossiers du fichier
+    soient appliqués par `run_import`). Pas vus : un élément rangé dans un autre dossier (défaut),
+    le même site et le même identifiant sous un autre nom, deux fois la même ligne dans le
+    fichier ; un mot de passe différent est ignoré sans être dit. Deux étapes possibles :
+    a) comparer avec tous les dossiers, l'adresse et l'identifiant, et les lignes du fichier entre
+    elles (écran inchangé) ; b) maquette d'abord : liste avant l'import (nouveaux, identiques, mot
+    de passe différent : garder l'ancien, prendre le nouveau, garder les deux).
 - **D-290 (16/12/2026, demandes de 11:03 à 12:11) — Stack, appareils oubliés, couleurs fusionnées.**
   Library s'affiche Stack (Carnet en français) : les clés, ids et enregistrements gardent
   Library ; l'anglais affiché autrement que sa clé vient de `i18n/en.json` (lu aussi par le

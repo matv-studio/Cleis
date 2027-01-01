@@ -20,6 +20,7 @@ fenêtre d'avant la 0.5.9 à regarder sur un Mac : `another_vault_without_a_pass
 dans `check.ps1`.
 
 ## 25/12/2026 — à faire, pas urgent
+- Import des mots de passe : doublons mal reconnus dès qu'il y a des dossiers (« En suspens » 27).
 - Mac : certificat de signature stable, pour ne plus refaire l'autorisation Accessibilité à chaque
   version (« En suspens » 25) ; noms et étapes de macOS 27 dans la carte du remplissage (26).
 
